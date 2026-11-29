@@ -1,12 +1,11 @@
 # 《沧海桑田》开发交接
 
-**截至 2026-11-29**，当前可玩版已经打通农场经营、跨时代交易、六类无人机自动化和码头钓鱼。最近一次交付移除了手动采收的镰刀入口，并把手动与无人机施肥统一为每茬一次。此前确认的改动已交付，下一项功能尚未指定。
+**截至 2026-11-29**，当前可玩版已经打通农场经营、跨时代交易、六类无人机自动化和码头钓鱼。最近一次玩法更新移除了手动采收的镰刀入口，并把手动与无人机施肥统一为每茬一次。仓库按模块整理后，新构建已通过施肥、种子仓、海钓和交易回归。四组独立存档在原发行程序与新构建之间双向读写通过。
 
 ## 新会话从哪里接手
 
-- 游戏仓库是 `E:\Projects\翻转游戏\canghaisangtian`。从上层工作区开始时先进入这个子目录。旁边的网页原型和其他游戏目录属于不同项目。
-- 当前运行入口是 [沧海桑田·农具版.exe](./沧海桑田·农具版.exe)，文件名带「40格」的是历史版本。完整作物价格表、设备解锁条件和实机动图见 [项目说明.md](./项目说明.md)。
-- 交接时分支为 `main`，本地提交 `de3d097`。此后完成的部分源码、资源和主程序仍在工作区，含未跟踪的 `Fishing*.cs`、`FrameSurface.cs`、钓鱼美术与音效。先看 `git status --short --branch`，继续使用这份工作区。只检出该提交会缺少这些改动。
+- 从上层工作区开始时，先进入 `canghaisangtian` 游戏仓库，执行 `git status --short --branch` 核对本地改动。旁边的网页原型和其他游戏目录属于不同项目。
+- 玩家从 [发行程序](./release/沧海桑田·农具版.exe) 进入游戏。仓库首页见 [README](./README.md)，完整作物价格表、设备解锁条件和实机动图见 [玩法手册](./docs/玩法手册.md)。
 
 ## 最近一次交付与回归重点
 
@@ -26,20 +25,20 @@
 - **交易与钓鱼。** 农场种子铺卖种子、化肥，现代粮站收作物和鲜鱼换现钱，未来码头收作物和趣味科技藏品换星元。货架可滚动，点商品后用滑块选 1–200 份，受库存或余额限制。未来码头右下角的小船可进入休闲钓鱼，3 种鱼和 3 种藏品按稀有度掉落，钓获自动入包。科技藏品仅供收藏或出售。钓鱼时农场继续运转。
 - **科技与终局。** 采收、浇水、施肥、治虫、驱鸟、播种无人机的购买上限依次为 **8、6、3、2、2、8** 架，种子培育仪上限 **3** 台。终局要求开完 **36** 块田，且六类无人机各实际完成过一次对应作业。码头育苗台已移除。培育仪每台每批可放 1–10 袋同种普通种子，等待后领取等量优种，优种单株增产。
 - **种子仓与播种。** 首架播种机附带种子仓，仓与玩家背包独立。多机按轮次分种，**实际落种严格按玩家投仓顺序**。飞机可就近改选空地。若玩家抢先种了它的目标地，剩余种子随飞机返仓并恢复原队序。前四架使用主泊位。从第 5 架起，增购需要已开垦至少 **24** 块田，第 5 架售价 **1,000 星元**。
-- **画面与声音。** 人物和无人机按实际经过时间移动，场景以 1280 × 720 绘制后等比缩放。田块透视、Q 版田园轻科幻画风和机器与角色的前后遮挡都是现有表现的一部分。右上角设置分别控制配乐与动作音效。早期的 19 张原型 PNG 只作设计参考。实际打包资源以构建脚本为准。
+- **画面与声音。** 人物和无人机按实际经过时间移动，场景以 1280 × 720 绘制后等比缩放。田块透视、Q 版田园轻科幻画风和机器与角色的前后遮挡都是现有表现的一部分。右上角设置分别控制配乐与动作音效。游戏美术和音频位于 [assets](./assets/)，展示用截图和动图位于 [docs/media](./docs/media/)。
 
 ## 修改从哪些文件入手
 
 | 要改的内容 | 入口 |
 | --- | --- |
-| 作物、经济、地块与 XML 存档 | [FarmState.cs](./FarmState.cs)。施肥先看 `CanFeed`、`TryFeed`。运行时属性 `Plot.Fertilized` 对应已有 XML 字段 `AutoFed`。 |
-| 设备解锁、培育、种仓队列、终局 | [FarmAutomation.cs](./FarmAutomation.cs)。机队飞行与找目标在 [HarvestFleet.cs](./HarvestFleet.cs)，播种机调度在 [SeederFlights.cs](./SeederFlights.cs)，种仓界面与泊位在 [SeedDepot.cs](./SeedDepot.cs)。 |
-| 点击优先级、光标、互动与动画 | [Game.cs](./Game.cs) 处理命中与移动，到田后的采收和施肥由 [Interface.cs](./Interface.cs) 结算。农具入口在 [FieldDrawer.cs](./FieldDrawer.cs)，所选道具光标在 [ToolSelection.cs](./ToolSelection.cs)，照料状态和动作分别在 [FieldCare.cs](./FieldCare.cs)、[CareAnimation.cs](./CareAnimation.cs)。 |
-| 商店、钓鱼、显示与音频 | 交易看 [TradeCatalog.cs](./TradeCatalog.cs) 和 [TradeQuantity.cs](./TradeQuantity.cs)。钓鱼入口与抛竿提竿在 [Fishing.cs](./Fishing.cs)，物品及背包在 [FishingCatch.cs](./FishingCatch.cs)、[FishingBag.cs](./FishingBag.cs)。缩放看 [FrameSurface.cs](./FrameSurface.cs)，声音看 [FarmAudio.cs](./FarmAudio.cs)、[SoundSettings.cs](./SoundSettings.cs)。 |
+| 作物、经济、地块与 XML 存档 | [FarmState.cs](./src/Farming/FarmState.cs)。施肥先看 `CanFeed`、`TryFeed`。运行时属性 `Plot.Fertilized` 对应已有 XML 字段 `AutoFed`。 |
+| 设备解锁、培育、种仓队列、终局 | [FarmAutomation.cs](./src/Automation/FarmAutomation.cs)。机队飞行与找目标在 [HarvestFleet.cs](./src/Automation/HarvestFleet.cs)，播种机调度在 [SeederFlights.cs](./src/Automation/SeederFlights.cs)，种仓界面与泊位在 [SeedDepot.cs](./src/Automation/SeedDepot.cs)。 |
+| 点击优先级、光标、互动与动画 | [Game.cs](./src/App/Game.cs) 处理命中与移动，到田后的采收和施肥由 [Interface.cs](./src/Presentation/Interface.cs) 结算。农具入口在 [FieldDrawer.cs](./src/Farming/FieldDrawer.cs)，所选道具光标在 [ToolSelection.cs](./src/Farming/ToolSelection.cs)，照料状态和动作分别在 [FieldCare.cs](./src/Farming/FieldCare.cs)、[CareAnimation.cs](./src/Farming/CareAnimation.cs)。 |
+| 商店、钓鱼、显示与音频 | 交易看 [TradeCatalog.cs](./src/Trading/TradeCatalog.cs) 和 [TradeQuantity.cs](./src/Trading/TradeQuantity.cs)。钓鱼入口与抛竿提竿在 [Fishing.cs](./src/Fishing/Fishing.cs)，物品及背包在 [FishingCatch.cs](./src/Fishing/FishingCatch.cs)、[FishingBag.cs](./src/Fishing/FishingBag.cs)。缩放看 [FrameSurface.cs](./src/Presentation/FrameSurface.cs)，声音看 [FarmAudio.cs](./src/Audio/FarmAudio.cs)、[SoundSettings.cs](./src/Audio/SoundSettings.cs)。 |
 
 ## 构建、存档与待验证项
 
-项目使用 C#、Windows Forms 和 System.Drawing。[build.ps1](./build.ps1) 直接调用 Windows 的 .NET Framework C# 编译器，逐项列出源码和嵌入资源。部分场景图没有独立文件，构建时会从仓库现有主程序读取，音频则直接读取 `音频` 目录下的 WAV。脚本默认生成上一级的 `沧海桑田.exe`。在仓库目录执行下面的 PowerShell 命令，可以在临时目录生成独立候选供验证。
+项目使用 C#、Windows Forms 和 System.Drawing。[build.ps1](./build.ps1) 调用 Windows 的 .NET Framework C# 编译器，编译 [src](./src/) 下的源码，并从 [assets](./assets/) 和 [config](./config/) 读取资源、图标和应用清单。仓库根目录执行 `.\build.ps1` 会生成 `build\沧海桑田·农具版.exe`。也可以通过 `-OutputFile` 指定候选程序的位置。
 
 ```powershell
 $buildDir = Join-Path $env:TEMP ("canghai-build-" + [guid]::NewGuid().ToString("N"))

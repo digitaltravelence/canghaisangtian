@@ -1,4 +1,4 @@
-"""Rebuild the original score and foley with Python 3 and NumPy, beside this file."""
+"""Rebuild the original score and foley in assets/audio with Python 3 and NumPy."""
 from pathlib import Path
 import wave
 
@@ -8,7 +8,7 @@ import numpy as np
 RATE = 32000
 BEAT = 0.6
 BAR = BEAT * 3
-OUT = Path(__file__).resolve().parent
+OUT = Path(__file__).resolve().parents[1] / "assets" / "audio"
 TAU = 2 * np.pi
 random = np.random.default_rng(24731)
 
@@ -238,6 +238,7 @@ def fishing_sounds():
 
 
 if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
     story_music()
     sound_effects()
     fishing_sounds()

@@ -1,0 +1,3 @@
+/build/
+*.exe~RF*.[Tt][Mm][Pp]
+__pycache__/

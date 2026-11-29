@@ -1,80 +1,48 @@
-param([string]$OutputFile = '../沧海桑田.exe')
+﻿param([string]$OutputFile = 'build/沧海桑田·农具版.exe')
+
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-if (!(Test-Path -LiteralPath $compiler)) {
+if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319/csc.exe'
 }
-
-$images = [ordered]@{
-    'farm.png' = '场景/农场.png'
-    'house.png' = '场景/山景农舍.png'
-    'port.png' = '场景/避难所.png'
-    'farmer.png' = '美术/人物动作.png'
-    'items.png' = '美术/道具.png'
-    'spade.png' = '美术/农具/铲子.png'
-    'watering-can.png' = '美术/农具/水壶.png'
-    'soil.png' = '美术/耕地.png'
-    'turf.png' = '美术/草皮.png'
-    'plants.png' = '美术/作物.png'
-    'garden-crops.png' = '美术/经营/时令作物.png'
-    'seed-depot.png' = '美术/经营/田边种仓.png'
-    'seed-cradle.png' = '美术/经营/播种机扣座.png'
-    'seed-bay-deck.png' = '美术/经营/种仓联座.png'
-    'field-fleet.png' = '美术/经营/田间机队.png'
-    'fishing-bay.jpg' = '美术/钓鱼/潮汐海湾.jpg'
-    'fishing-skiff.png' = '美术/钓鱼/垂钓小艇.png'
-    'fishing-catches.png' = '美术/钓鱼/钓获图鉴.png'
-    'farm-motion.png' = '美术/场景动效/农场动效.png'
-    'house-motion.png' = '美术/场景动效/山景农舍动效.png'
-    'harbor-motion.png' = '美术/场景动效/避难所动效.png'
-    'clear-sky.png' = '美术/场景动效/山谷净景.png'
-    'window-valley.png' = '美术/场景动效/窗外净景.png'
-    'flight-window.png' = '美术/场景动效/飞鸟遮挡.png'
-    'window-flowers.png' = '美术/场景动效/窗台花.png'
-    'trailing-vine.png' = '美术/场景动效/柜上垂藤.png'
-    'curtain-left.png' = '美术/场景动效/左窗布.png'
-    'curtain-right.png' = '美术/场景动效/右窗布.png'
-    'mill-blades.png' = '美术/场景动效/风车.png'
+if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
+    throw '找不到 .NET Framework 4.x C# 编译器 (csc.exe)。'
 }
 
+# These filenames are also the resource names read by the game.
+$images = [ordered]@{
+    'scenes' = 'farm.png', 'house.png', 'port.png'
+    'scene-motion' = 'farm-motion.png', 'house-motion.png', 'harbor-motion.png', 'clear-sky.png',
+                     'window-valley.png', 'flight-window.png', 'window-flowers.png', 'trailing-vine.png',
+                     'curtain-left.png', 'curtain-right.png', 'mill-blades.png'
+    'farming' = 'farmer.png', 'items.png', 'spade.png', 'watering-can.png', 'soil.png',
+                'turf.png', 'plants.png', 'garden-crops.png'
+    'automation' = 'seed-depot.png', 'seed-cradle.png', 'seed-bay-deck.png', 'field-fleet.png'
+    'fishing' = 'fishing-bay.jpg', 'fishing-skiff.png', 'fishing-catches.png'
+}
+$audio = 'pasture', 'till', 'sow', 'water', 'pick', 'reap', 'fertilize', 'float-splash', 'bite'
+
 Push-Location -LiteralPath $PSScriptRoot
-$scratch = $null
 try {
     $resourceArgs = @()
-    $embedded = $null
-    foreach ($name in $images.Keys) {
-        $asset = $images[$name]
-        if (!(Test-Path -LiteralPath $asset -PathType Leaf)) {
-            # A clone includes the published EXE, which already contains the original artwork.
-            if (!$embedded) {
-                $release = Join-Path $PSScriptRoot '沧海桑田·农具版.exe'
-                $embedded = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($release))
-                $scratch = Join-Path ([IO.Path]::GetTempPath()) ('canghai-build-' + [Guid]::NewGuid().ToString('N'))
-                [void][IO.Directory]::CreateDirectory($scratch)
-            }
-            $asset = Join-Path $scratch $name
-            $source = $embedded.GetManifestResourceStream($name)
-            if (!$source) { throw "发行程序中缺少美术资源 $name" }
-            try {
-                $file = [IO.File]::Create($asset)
-                try { $source.CopyTo($file) } finally { $file.Dispose() }
-            } finally { $source.Dispose() }
+    foreach ($group in $images.Keys) {
+        foreach ($name in $images[$group]) {
+            $resourceArgs += "/resource:assets/art/$group/$name,$name"
         }
-        $resourceArgs += "/resource:$asset,$name"
     }
-    foreach ($name in 'pasture','till','sow','water','pick','reap','fertilize','float-splash','bite') {
-        $resourceArgs += "/resource:音频/$name.wav,audio.$name.wav"
+    foreach ($name in $audio) {
+        $resourceArgs += "/resource:assets/audio/$name.wav,audio.$name.wav"
     }
-    $sources = @('Program.cs','FarmState.cs','Game.cs','Breeze.cs','SceneryMotion.cs','FarmEntrances.cs',
-                 'GameArt.cs','FrameSurface.cs','HarvestPointer.cs','Interface.cs','FieldDrawer.cs','FarmAudio.cs',
-                 'AudioPreferences.cs','SoundSettings.cs','FieldCare.cs','CareAnimation.cs','HarvestFleet.cs','FarmMarket.cs','EquipmentPanel.cs','ToolSelection.cs','FarmAutomation.cs','TradeCatalog.cs','TradeQuantity.cs','BuildingLabels.cs','SeedDepot.cs','SeederFlights.cs',
-                 'Fishing.cs','FishingCatch.cs','FishingBag.cs','FishingArt.cs')
-    & $compiler /nologo /optimize+ /codepage:65001 /target:winexe /platform:anycpu /win32manifest:game.manifest /win32icon:watch.ico "/out:$OutputFile" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll @resourceArgs @sources
-    if ($LASTEXITCODE -ne 0) { throw 'Game compilation failed.' }
+
+    $sources = @(Get-ChildItem -LiteralPath src -Filter '*.cs' -Recurse -File |
+                 Sort-Object FullName | ForEach-Object { $_.FullName })
+    if ($sources.Count -eq 0) { throw 'src 中找不到 C# 源码。' }
+
+    $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputFile)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output))
+    & $compiler /nologo /optimize+ /codepage:65001 /target:winexe /platform:anycpu /win32manifest:config/game.manifest /win32icon:assets/watch.ico "/out:$output" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll @resourceArgs @sources
+    if ($LASTEXITCODE -ne 0) { throw '游戏编译失败。' }
+    Write-Output "已生成 $output"
 } finally {
-    if ($scratch) {
-        foreach ($asset in [IO.Directory]::GetFiles($scratch)) { [IO.File]::Delete($asset) }
-        [IO.Directory]::Delete($scratch)
-    }
     Pop-Location
 }
