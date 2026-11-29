@@ -1,54 +1,43 @@
-# 《沧海桑田》开发交接
+# 《沧海桑田》网页主版本开发交接
 
-**截至 2026-11-29**，当前可玩版已经打通农场经营、跨时代交易、六类无人机自动化和码头钓鱼。最近一次玩法更新移除了手动采收的镰刀入口，并把手动与无人机施肥统一为每茬一次。仓库按模块整理后，新构建已通过施肥、种子仓、海钓和交易回归。四组独立存档在原发行程序与新构建之间双向读写通过。
+主项目在仓库根目录下的 `web/`，后续玩法、数值、美术与界面更新在这里进行。网页和 Windows 离线桌面包运行同一份 TypeScript + Canvas 2D 构建。旧 Windows Forms 版已冻结，源码、发行程序、构建工具、素材和当时的文档归档在仓库外的 `../历史归档/沧海桑田-Windows原版-20261129.zip`。解压归档后可独立运行、重建旧版本。
 
-## 新会话从哪里接手
+## 开发入口
 
-- 从上层工作区开始时，先进入 `canghaisangtian` 游戏仓库，执行 `git status --short --branch` 核对本地改动。旁边的网页原型和其他游戏目录属于不同项目。
-- 玩家从 [发行程序](./release/沧海桑田·农具版.exe) 进入游戏。仓库首页见 [README](./README.md)，完整作物价格表、设备解锁条件和实机动图见 [玩法手册](./docs/玩法手册.md)。
-
-## 最近一次交付与回归重点
-
-| 场景 | 当前行为 |
-| --- | --- |
-| 手持水壶、化肥、铲子或种袋，点击成熟作物 | 按住显示采摘手势，在同一作物上松开即切到采收手。角色走到田边，收成入袋。按住后移开可取消。农具抽屉开着时，点面板外的成熟作物也可采收。 |
-| 点击空田或未成熟作物 | 保留所选农具的原操作。底栏和农具抽屉都没有镰刀入口。按 `1` 打开农具页，重新点选道具即可换回对应光标。 |
-| 给生长中的作物施肥 | 手动与所有施肥无人机共用该茬的一次额度。第一次成功消耗 1 袋并提前 20 秒成熟。拿着化肥再点会显示「这茬作物已施肥。」，库存与成熟时间均保持原值。地块农具页中的化肥卡灰显，仍可点看原因。 |
-| 换茬与读档 | 收获或铲除后再播种，普通种和优种都可重新施肥。当前版本的施肥记录跨读档有效。旧版只记录无人机施肥，旧档中仅手动施过肥的作物升级后仍可能再施一次。 |
-
-上次用独立存档验证了成熟直采与取消、工具切换、最后一袋化肥的重复点击、玩家和在途无人机抢同一地块、五种作物的普通种与优种、换茬、旧档及备份恢复。钓鱼交易和多机按序播种也在同一发行候选上通过回归。
+- 进入游戏仓库后先执行 `git status --short --branch`。使用 Node.js 22.12 或更高版本，在 `web/` 中执行 `npm ci` 和 `npm run dev` 启动开发版。[运行与构建](web/README.md)
+- `web/src/game.ts` 协调输入、命中、动作和结算。角色与场景分别位于 `web/src/character/` 和 `web/src/render/`。工坊、背包和交易面板在 `web/src/ui/`。
+- `web/src/data/` 管理作物、设备和价格。`web/src/model/` 管理状态与规则，`web/src/automation/` 负责机队飞行、分种和返航。设备价格根据当前持有数量计算。
+- `web/src/storage/` 管理网页 JSON、本地存储和旧 Windows XML 导入。当前站点保留主档与备份。修改迁移逻辑时须覆盖 9、36、40、44 格存档及在途种子。
+- 游戏美术和声音位于 `assets/`、`web/public/`。资源入口在 `web/src/resources/`，音量与播放逻辑在 `web/src/audio/`。原声音制作工具位于 `tools/`。
+- 数值、设备解锁表和操作说明见[玩法手册](docs/玩法手册.md)。过往技术选型记录见[跨平台移植方案](docs/跨平台移植方案.md)。
 
 ## 影响后续设计的玩法约定
 
-- **开局与节奏。** 农田为 4 行 × 9 列，共 36 格。开局 40 现钱、5 袋麦种、2 袋化肥，玩家自己选择前 5 块地免费开垦。第 6 块 500 现钱，以后每块递增 500。第一架采收无人机售价 100 星元，体验目标约 5 分钟。五种作物依次为小麦、青菜、萝卜、玉米、南瓜。
+- **开局与节奏。** 4 行 × 9 列，开局 40 现钱、5 袋麦种和 2 袋化肥，前五块任选免费。第 6 块起，第 n 块田按 `120+25t+5t²` 报价，其中 `t=n−6`。小麦、青菜、萝卜、玉米、南瓜按采收、扩地和现代销售额分阶解锁。首架采收机需 7 田、18 收、2 种，再付 100 星元。具体门槛见[玩法手册](docs/玩法手册.md)。
 - **田间照料。** 出现水滴气泡才可浇水，每茬一次，提前 5 秒成熟。虫害、鸟害在成熟前出现，使用气泡提示，鸟害还有盘旋的鸟。角色走到地块后开始浇水、除虫或驱鸟，动作收尾才结算，执行期间锁定操作。未处理的灾害可能减产，严重时可能绝收。
 - **交易与钓鱼。** 农场种子铺卖种子、化肥，现代粮站收作物和鲜鱼换现钱，未来码头收作物和趣味科技藏品换星元。货架可滚动，点商品后用滑块选 1–200 份，受库存或余额限制。未来码头右下角的小船可进入休闲钓鱼，3 种鱼和 3 种藏品按稀有度掉落，钓获自动入包。科技藏品仅供收藏或出售。钓鱼时农场继续运转。
 - **科技与终局。** 采收、浇水、施肥、治虫、驱鸟、播种无人机的购买上限依次为 **8、6、3、2、2、8** 架，种子培育仪上限 **3** 台。终局要求开完 **36** 块田，且六类无人机各实际完成过一次对应作业。码头育苗台已移除。培育仪每台每批可放 1–10 袋同种普通种子，等待后领取等量优种，优种单株增产。
 - **种子仓与播种。** 首架播种机附带种子仓，仓与玩家背包独立。多机按轮次分种，**实际落种严格按玩家投仓顺序**。飞机可就近改选空地。若玩家抢先种了它的目标地，剩余种子随飞机返仓并恢复原队序。前四架使用主泊位。从第 5 架起，增购需要已开垦至少 **24** 块田，第 5 架售价 **1,000 星元**。
 - **画面与声音。** 人物和无人机按实际经过时间移动，场景以 1280 × 720 绘制后等比缩放。田块透视、Q 版田园轻科幻画风和机器与角色的前后遮挡都是现有表现的一部分。右上角设置分别控制配乐与动作音效。游戏美术和音频位于 [assets](./assets/)，展示用截图和动图位于 [docs/media](./docs/media/)。
 
-## 修改从哪些文件入手
+## 修改成长规则与交互
 
-| 要改的内容 | 入口 |
+| 要改什么 | 源码入口与约定 |
 | --- | --- |
-| 作物、经济、地块与 XML 存档 | [FarmState.cs](./src/Farming/FarmState.cs)。施肥先看 `CanFeed`、`TryFeed`。运行时属性 `Plot.Fertilized` 对应已有 XML 字段 `AutoFed`。 |
-| 设备解锁、培育、种仓队列、终局 | [FarmAutomation.cs](./src/Automation/FarmAutomation.cs)。机队飞行与找目标在 [HarvestFleet.cs](./src/Automation/HarvestFleet.cs)，播种机调度在 [SeederFlights.cs](./src/Automation/SeederFlights.cs)，种仓界面与泊位在 [SeedDepot.cs](./src/Automation/SeedDepot.cs)。 |
-| 点击优先级、光标、互动与动画 | [Game.cs](./src/App/Game.cs) 处理命中与移动，到田后的采收和施肥由 [Interface.cs](./src/Presentation/Interface.cs) 结算。农具入口在 [FieldDrawer.cs](./src/Farming/FieldDrawer.cs)，所选道具光标在 [ToolSelection.cs](./src/Farming/ToolSelection.cs)，照料状态和动作分别在 [FieldCare.cs](./src/Farming/FieldCare.cs)、[CareAnimation.cs](./src/Farming/CareAnimation.cs)。 |
-| 商店、钓鱼、显示与音频 | 交易看 [TradeCatalog.cs](./src/Trading/TradeCatalog.cs) 和 [TradeQuantity.cs](./src/Trading/TradeQuantity.cs)。钓鱼入口与抛竿提竿在 [Fishing.cs](./src/Fishing/Fishing.cs)，物品及背包在 [FishingCatch.cs](./src/Fishing/FishingCatch.cs)、[FishingBag.cs](./src/Fishing/FishingBag.cs)。缩放看 [FrameSurface.cs](./src/Presentation/FrameSurface.cs)，声音看 [FarmAudio.cs](./src/Audio/FarmAudio.cs)、[SoundSettings.cs](./src/Audio/SoundSettings.cs)。 |
+| 门槛和地价 | [成长配置](web/src/data/progression.ts) 定义种子、设备的前置条件和单块开垦价。`CROP_ORDER` 决定种子的开放顺序，作物和设备 ID 同时用于存档，调整展示顺序时保留已有 ID。[作物与设备目录](web/src/data/catalog.ts) |
+| 进度计算 | [进度判定](web/src/model/progression.ts) 先按顺序解锁作物，再用已解锁品种数判断各类设备。每收完一块田计一次，手动和自动采收均计入。只有在现代粮站成功卖出作物或鲜鱼才增加累计现钱收入。[田块结算](web/src/model/field-care.ts) · [交易结算](web/src/model/farm.ts) |
+| 货架与通知 | [货架面板](web/src/ui/panels.ts) 从模型读取购买资格。锁定卡片置灰，悬浮或聚焦显示条件，触屏直接显示。设备解锁后显示限购数与当次报价，确认购买时复核余额和资格。HUD 在交易、钓鱼或田间动作结束后合并展示本次新解锁的物品。[购买确认](web/src/ui/workshop-purchase.ts) · [解锁弹窗](web/src/ui/unlock-notice.ts) |
+| v6 存档 | `unlockedCropMask` 和 `unlockedMachineMask` 永久记录资格，`lifetimeCashIncome` 记录销售额。网页 v5 和旧 Windows XML 载入时静默恢复已获得的种子、设备资格与机队，旧档未购首架采收机按新门槛判断。销售额从迁移后的第一笔粮站交易开始累计。[迁移规则](web/src/storage/validate.ts) · [XML 导入](web/src/storage/windows-xml.ts) |
+| 采收光标 | [手套图集](web/public/assets/art/farming/harvest-glove.png) 从左到右是张开和捏合。`harvestCursor` 为两帧设置同一指尖热点。成熟作物优先使用采收光标，按下后移出目标再松开可取消。[资源与热点](web/src/resources/assets.ts) |
 
-## 构建、存档与待验证项
+## 验证与交付
 
-项目使用 C#、Windows Forms 和 System.Drawing。[build.ps1](./build.ps1) 调用 Windows 的 .NET Framework C# 编译器，编译 [src](./src/) 下的源码，并从 [assets](./assets/) 和 [config](./config/) 读取资源、图标和应用清单。仓库根目录执行 `.\build.ps1` 会生成 `build\沧海桑田·农具版.exe`。也可以通过 `-OutputFile` 指定候选程序的位置。
+所有命令在 `web/` 中执行。浏览器脚本使用本机 Chrome、Chromium 或 Edge，也可用 `CHROME_BIN` 指定可执行文件。
 
-```powershell
-$buildDir = Join-Path $env:TEMP ("canghai-build-" + [guid]::NewGuid().ToString("N"))
-$null = New-Item -ItemType Directory -Path $buildDir
-$candidate = Join-Path $buildDir "沧海桑田·农具版.exe"
-.\build.ps1 -OutputFile $candidate
-Get-FileHash -LiteralPath $candidate -Algorithm SHA256
-```
+| 验证内容 | 运行方式与检查点 |
+| --- | --- |
+| 成长、经济与存档 | `npm test` 编译测试模块并运行模型回归。解锁条件和 v5 迁移的针对性用例在 [progression.test.mjs](web/tests/progression.test.mjs) 与 [progression-saves.test.mjs](web/tests/progression-saves.test.mjs)。 |
+| 旧 Windows 存档与浏览器存储 | 完成 `npm test` 后运行 `node tests/browser-smoke.mjs`，可追加旧 XML 样本路径。 |
+| 正式版输入、弹窗与离线重开 | 依次运行 `npm run build`、`npm run preview`，在第二个终端用预览实际地址运行 `node tests/playthrough.mjs http://127.0.0.1:4173/`。脚本包含拖动播种、成熟采收、海钓、竖屏触摸、第 10 次采收解锁、第 8 块田多项解锁、购机确认和离线读档。 |
 
-- **发行基线。** 2026-11-29 核对的仓库主程序 SHA-256 为 `6E2D15952FAB332E1EC8B681C6F2293F4FDC6F5B2AB65B2F7D80864E44888540`。这是上述已测文件的标识。验证过候选后再替换仓库同名主程序。
-- **存档。** 格式版本为 5。读取顺序是 `%LOCALAPPDATA%\沧海桑田` 下的 `自由农田.xml`、其 `.bak`、旧名 `农场存档.xml`、其 `.bak`。支持当前 36 格和旧 9、40、44 格农场，旧九格档从旧名路径迁入。即使从临时目录双击候选 EXE，游戏仍会读取玩家的真实存档。回归时可用 `SaveFile` 指向临时 XML，再用它初始化 `Game`。
-- **复验入口。** 仓库目前没有统一的测试项目。上一轮的回归脚本保存在本机临时目录。若文件仍在，可运行 `& "$env:TEMP\canghai-feed-1201\RunFeedProbe.ps1" -GameFile $candidate` 验证施肥，或用同一参数运行 `$env:TEMP\canghai-roundrobin-1129\RunDockProbe.ps1` 验证种子仓。脚本随临时目录清理可能消失，最近改动的验收场景见上表。
-- **体验验证。** 约 5 分钟获得首架无人机是设计目标。已有自动试玩记录为 4 分 34 秒，这次记录没有计入初玩者认路、阅读和处理前台提示的时间。真实新玩家的首次购机用时仍待试玩。
+修改田间提示或光标时检查缩放后的边缘、竖屏、按下和移开取消。修改购买流程时核对余额刚好够、不同持有数量下的报价、取消、连续点击和读档后的库存。正式网页输出在 `web/dist/`。从 `web/` 运行 `npm run package:desktop` 可生成使用同一份网页资源的离线桌面包。

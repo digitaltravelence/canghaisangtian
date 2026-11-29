@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="theme-color" content="#293b2d"/>
+  <title>沧海桑田 · 云岫农场</title>
+  <link rel="icon" href="./assets/watch.ico"/>
+  <link rel="manifest" href="./manifest.webmanifest"/>
+</head>
+<body>
+  <main id="game" aria-label="沧海桑田农场">
+    <canvas id="world" tabindex="0" aria-label="农场场景，点击地块或建筑进行交互"></canvas>
+    <div id="hud"></div>
+    <section id="loading" role="status"><strong>沧海桑田</strong><span>正在打开云岫农场…</span><progress max="1" value="0"></progress></section>
+  </main>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
