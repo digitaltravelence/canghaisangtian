@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 
 namespace MountainTide
@@ -7,17 +8,17 @@ namespace MountainTide
     {
         const float SeedParkHeight = 11;
         const double SeedDockSeconds = .65, SeedTransferSeconds = .95;
-        FieldDrone seedBerth;
-
         static PointF SeedDockPoint(int unit)
         {
-            return unit == 0 ? new PointF(957,533) : SeedRackPoint(unit-1);
-        }
-
-        static PointF SeedRackPoint(int slot)
-        {
-            int row = slot / 9;
-            return new PointF(1007 + (slot % 9) * 26 + (row % 2) * 5, 542 + row * 23);
+            switch(unit){
+                case 0:return new PointF(891,565);
+                case 1:return new PointF(958,565);
+                case 2:return new PointF(856,529);
+                case 3:return new PointF(991,529);
+            }
+            int pod=(unit-4)/4, bay=(unit-4)%4;
+            int x=1047+62*(pod/2), y=514+63*(pod%2);
+            return new PointF(x+(bay%2==0?-14:14),y+(bay<2?-10:10));
         }
 
         static float SeedDistance(PointF a, PointF b)
@@ -33,8 +34,7 @@ namespace MountainTide
 
         static bool SeederResting(FieldDrone d)
         {
-            return d.Phase == FlightPhase.Parked || (d.Phase == FlightPhase.Return &&
-                d.Ground == d.Home && d.Height <= SeedParkHeight);
+            return d.Phase == FlightPhase.Parked || d.Phase == FlightPhase.Transfer;
         }
 
         void RestoreSeeder(FieldDrone d)
@@ -49,22 +49,20 @@ namespace MountainTide
                 d.Ground = new PointF(flight.GroundX, flight.GroundY);
                 d.Height = flight.Height;
             }
-            else if (flight.Count > 0) d.Ground = SeedDepotDock;
             if (flight.Count > 0)
             {
                 d.Plot = flight.TargetPlot;
                 d.SeedReturning = flight.Returning;
                 d.Phase = flight.Returning ? FlightPhase.Return : d.Plot < 0 ? FlightPhase.Staged : FlightPhase.Approach;
             }
-            else if (Math.Abs(d.Height-SeedParkHeight)<=1 && SeedDistance(d.Ground,SeedRackPoint(d.Number))<=1)
-            {
-                // Older saves parked every aircraft on the separate rack. Let it slide into its new berth.
-                d.Phase = FlightPhase.ToStand;
-            }
             else if (SeedDistance(d.Ground, d.Home) > 1 || Math.Abs(d.Height - SeedParkHeight) > 1)
             {
                 d.SeedReturning = true;
                 d.Phase = FlightPhase.Return;
+            }
+            else
+            {
+                d.Ground=d.Home;d.Height=SeedParkHeight;
             }
         }
 
@@ -81,50 +79,60 @@ namespace MountainTide
             return count;
         }
 
-        // Allocate empty plots among waiting aircraft when each actually reaches the hatch.
-        int SeedLoadShare(int manual)
-        {
-            if (!state.AutoSowEnabled || state.WarehouseSeedCount == 0) return 0;
-            int open = EmptySeedPlots(manual), waiting = 0;
-            foreach (FieldDrone other in fleet)
-            {
-                if (other.Model != FarmState.SeederDrone) continue;
-                SeedFlight load = state.GetSeederFlight(other.Number);
-                if (load.Count > 0)
-                {
-                    if (!load.Returning) open -= load.Count;
-                }
-                else if (other.Phase == FlightPhase.Parked || other == seedBerth) waiting++;
-            }
-            return open <= 0 ? 0 : (open - 1) / Math.Max(1, waiting) + 1;
-        }
+        readonly List<FieldDrone> availableSeeders=new List<FieldDrone>();
+        readonly HashSet<long> reservedSeedOrders=new HashSet<long>();
 
-        bool HasWorkingSeedLeader()
+        void PrepareSeedTransfers(int manual)
         {
-            foreach (FieldDrone other in fleet)
-            {
-                if (other.Model != FarmState.SeederDrone) continue;
-                SeedFlight load = state.GetSeederFlight(other.Number);
-                if (load.Count > 0 && !load.Returning && state.IsNextSeeder(other.Number)) return true;
+            if(!state.SeedWarehouseUnlocked)return;
+            int beds=state.AutoSowEnabled?EmptySeedPlots(manual):0;
+            long sown=state.LastSownOrder;
+            availableSeeders.Clear();
+            reservedSeedOrders.Clear();
+            bool dispatch=false;
+            foreach(FieldDrone d in fleet){
+                if(d.Model!=FarmState.SeederDrone)continue;
+                if(d.LoadingSeeds!=null){
+                    // A farmer can use up a destination during the loading animation.
+                    for(int j=d.LoadingSeeds.Count-1;j>=0;j--){
+                        long order=d.LoadingSeeds[j];
+                        if(order<=sown || order-sown>beds || state.WarehouseBag(order)==null)d.LoadingSeeds.RemoveAt(j);
+                        else reservedSeedOrders.Add(order);
+                    }
+                    if(d.LoadingSeeds.Count==0){d.LoadingSeeds=null;ParkSeeder(d);}
+                }
+                if(d.Phase!=FlightPhase.Parked || d.SeedReturning || state.GetSeederFlight(d.Number).Count!=0)continue;
+                availableSeeders.Add(d);
+                if(d.SearchIn<=0)dispatch=true;
             }
-            return false;
+            if(!dispatch || state.WarehouseSeedsForBeds(beds)<=reservedSeedOrders.Count)return;
+
+            // Seeder numbers are appended in berth order by SyncFleet. One pass across all
+            // bays keeps consecutive bags on different aircraft, even across variety changes.
+            int turn=-1;
+            foreach(WarehouseLot lot in state.SeedWarehouse){
+                long first=lot.FirstOrder-sown;
+                if(first>beds)break;
+                int count=(int)Math.Min(lot.Quantity,beds-first+1);
+                for(int j=0;j<count;j++){
+                    long order=lot.FirstOrder+j;
+                    if(reservedSeedOrders.Contains(order))continue;
+                    if(turn<0)turn=(int)((order-1)%availableSeeders.Count);
+                    FieldDrone d=availableSeeders[turn];
+                    if(d.LoadingSeeds==null){
+                        d.LoadingSeeds=new List<long>();
+                        SeedPhase(d,FlightPhase.Transfer);
+                    }
+                    d.LoadingSeeds.Add(order);
+                    turn=(turn+1)%availableSeeders.Count;
+                }
+            }
         }
 
         int ClosestSeedPlot(FieldDrone d, SeedFlight flight, int manual)
         {
             // A later carrier may fly ahead, but cannot reserve the last plot needed by an older shipment.
-            int remaining = EmptySeedPlots(manual);
-            if (!state.IsNextSeeder(d.Number))
-            {
-                long order = flight.Cargo[0].FirstOrder;
-                foreach (FieldDrone other in fleet)
-                {
-                    if (other.Model != FarmState.SeederDrone || other == d) continue;
-                    SeedFlight load = state.GetSeederFlight(other.Number);
-                    if (load.Count > 0 && load.Cargo[0].FirstOrder < order) remaining -= load.Count;
-                }
-            }
-            if (remaining <= 0) return -1;
+            if(flight.Cargo[0].FirstOrder-state.LastSownOrder>EmptySeedPlots(manual))return -1;
 
             int best = -1;
             float closest = float.MaxValue;
@@ -151,21 +159,12 @@ namespace MountainTide
             d.SeedReturning = true;
             state.BeginSeederReturn(d.Number);
             d.Result = "";
-            if (d.Phase != FlightPhase.ToDepot && d.Phase != FlightPhase.Docking && d.Phase != FlightPhase.Transfer)
-                SeedPhase(d, FlightPhase.Return);
+            SeedPhase(d, FlightPhase.Return);
         }
-
-        bool HasReturningSeeder()
+        static void ParkSeeder(FieldDrone d)
         {
-            foreach (FieldDrone other in fleet)
-            {
-                if (other.Model != FarmState.SeederDrone) continue;
-                SeedFlight load = state.GetSeederFlight(other.Number);
-                if (load.Returning || other.Phase == FlightPhase.Return || (other.SeedReturning &&
-                    (other.Phase == FlightPhase.ToDepot || other.Phase == FlightPhase.Docking ||
-                     other.Phase == FlightPhase.Transfer))) return true;
-            }
-            return false;
+            d.SeedReturning=false;d.Height=SeedParkHeight;d.Bank=0;d.SearchIn=.35;
+            SeedPhase(d,FlightPhase.Parked);
         }
 
         static void AscendSeeder(FieldDrone d, double dt)
@@ -177,21 +176,23 @@ namespace MountainTide
         {
             SeedFlight flight = state.GetSeederFlight(d.Number);
             bool changed = false;
-            if (seedBerth == d && d.Phase != FlightPhase.ToDepot && d.Phase != FlightPhase.Docking &&
-                d.Phase != FlightPhase.Transfer && SeedDistance(d.Ground, SeedDepotDock) > 28 * 28)
-                seedBerth = null;
 
             if (flight.Count > 0)
             {
                 bool atTarget = d.Plot >= 0 && (!state.Plots[d.Plot].Opened || state.Plots[d.Plot].CropId >= 0);
-                bool departing = d.Phase != FlightPhase.Return && d.Phase != FlightPhase.ToDepot &&
-                    d.Phase != FlightPhase.Docking && d.Phase != FlightPhase.Transfer;
+                bool departing = d.Phase != FlightPhase.Return && d.Phase != FlightPhase.Docking && d.Phase != FlightPhase.Transfer;
                 if (departing && (flight.Returning || !state.AutoSowEnabled || atTarget ||
-                    EmptySeedPlots(-1) == 0 || !HasWorkingSeedLeader()))
+                    flight.Cargo[0].FirstOrder-state.LastSownOrder>EmptySeedPlots(-1)))
                 {
                     // A manually filled target cancels this whole sortie, even when another bed is free.
                     StartSeedReturn(d, flight);
                     changed = true;
+                }
+                else if(departing && d.Plot>=0 && flightClaims[d.Plot]!=d)
+                {
+                    // A legacy save can contain overlapping approaches. Recover the
+                    // displaced aircraft's cargo and choose a new physical destination.
+                    SeedTarget(d,flight,-1);SeedPhase(d,FlightPhase.Staged);changed=true;
                 }
             }
 
@@ -199,41 +200,24 @@ namespace MountainTide
             {
                 case FlightPhase.Parked:
                     d.SearchIn = Math.Max(0, d.SearchIn - dt);
-                    if (d.SearchIn <= 0 && seedBerth == null && !HasReturningSeeder() && SeedLoadShare(manual) > 0)
-                    {
-                        seedBerth = d;
-                        SeedPhase(d, FlightPhase.ToDepot);
-                    }
                     break;
 
                 case FlightPhase.Return:
-                    if (seedBerth == null || seedBerth == d)
-                    {
-                        seedBerth = d;
-                        SeedPhase(d, FlightPhase.ToDepot);
-                    }
-                    else if (FlyToward(d, d.Home, dt, d.Airspeed))
-                    {
-                        d.Height = Math.Max(SeedParkHeight, d.Height - (float)(dt * 55));
-                        d.Bank *= (float)Math.Max(0, 1 - dt * 5);
-                    }
-                    else AscendSeeder(d, dt);
-                    break;
-
-                case FlightPhase.ToDepot:
-                    // A short hop from the adjacent parking stand needs less lift than a cross-field return.
-                    d.Height = Math.Min(CruiseHeight, d.Height + (float)(45 * dt));
-                    if (FlyToward(d, SeedDepotDock, dt, d.Airspeed))
+                    if (FlyToward(d, d.Home, dt, d.Airspeed))
                     {
                         d.LiftFrom = d.Height;
                         SeedPhase(d, FlightPhase.Docking);
                     }
+                    else AscendSeeder(d,dt);
                     break;
 
                 case FlightPhase.Docking:
                     d.Bank *= (float)Math.Max(0, 1 - dt * 5);
                     d.Height = d.LiftFrom + (SeedParkHeight - d.LiftFrom) * SmoothFlight(d.Age / SeedDockSeconds);
-                    if (d.Age >= SeedDockSeconds) SeedPhase(d, FlightPhase.Transfer);
+                    if (d.Age >= SeedDockSeconds){
+                        if(flight.Count>0)SeedPhase(d,FlightPhase.Transfer);
+                        else ParkSeeder(d);
+                    }
                     break;
 
                 case FlightPhase.Transfer:
@@ -241,14 +225,15 @@ namespace MountainTide
                     if (d.SeedReturning || flight.Returning)
                     {
                         if (flight.Returning && state.UnloadSeeder(d.Number) > 0) changed = true;
-                        SeedPhase(d, FlightPhase.ToStand);
+                        ParkSeeder(d);
                     }
-                    else if (flight.Count == 0 && state.LoadSeeder(d.Number, SeedLoadShare(manual)) > 0)
-                    {
-                        SeedPhase(d, FlightPhase.Staged);
-                        changed = true;
+                    else {
+                        if(state.LoadSeedOrders(d.Number,d.LoadingSeeds)){
+                            SeedPhase(d,FlightPhase.Staged);
+                            changed=true;
+                        }else ParkSeeder(d);
+                        d.LoadingSeeds=null;
                     }
-                    else SeedPhase(d, FlightPhase.ToStand);
                     break;
 
                 case FlightPhase.Staged:
@@ -326,26 +311,6 @@ namespace MountainTide
                     }
                     break;
 
-                case FlightPhase.ToStand:
-                    d.Height = Math.Min(32, d.Height + (float)(dt * 45));
-                    if (FlyToward(d, d.Home, dt, d.Airspeed))
-                    {
-                        d.LiftFrom = d.Height;
-                        SeedPhase(d, FlightPhase.Landing);
-                    }
-                    break;
-
-                case FlightPhase.Landing:
-                    d.Bank *= (float)Math.Max(0, 1 - dt * 5);
-                    d.Height = d.LiftFrom + (SeedParkHeight - d.LiftFrom) * SmoothFlight(d.Age / SeedDockSeconds);
-                    if (d.Age >= SeedDockSeconds)
-                    {
-                        if (seedBerth == d) seedBerth = null;
-                        d.SeedReturning = false;
-                        d.SearchIn = .55;
-                        SeedPhase(d, FlightPhase.Parked);
-                    }
-                    break;
             }
 
             flight.GroundX = d.Ground.X; flight.GroundY = d.Ground.Y;
@@ -355,22 +320,19 @@ namespace MountainTide
 
         static float SeedDockContact(FieldDrone d, out PointF at, out bool transfer)
         {
-            float toHome = SeedDistance(d.Ground,d.Home);
-            float toHatch = SeedDistance(d.Ground,SeedDepotDock);
-            transfer = toHatch < toHome;
-            at = transfer ? SeedDepotDock : d.Home;
-            float distance = transfer ? toHatch : toHome;
+            at=d.Home;transfer=d.Phase==FlightPhase.Transfer;
+            float distance=SeedDistance(d.Ground,at);
             return SmoothFlight(1-distance/100) * SmoothFlight(1-(d.Height-SeedParkHeight)/11);
         }
 
         static float SeedBodyScale(float lift,bool main,float contact)
         {
-            return .58f+.42f*lift+(main?.29f*contact:0);
+            return .60f+.40f*lift+(main?.27f*contact:0);
         }
 
         static float SeedSeatOffset(bool main,float contact)
         {
-            return contact*(main?-4.5f:3.8f);
+            return contact*(main?0:3);
         }
 
         bool DockedSeederContains(PointF point)
@@ -380,7 +342,7 @@ namespace MountainTide
             {
                 if(d.Model!=FarmState.SeederDrone || !SeederResting(d))continue;
                 float dx=point.X-d.Ground.X;
-                bool main=d.Number==0;
+                bool main=d.Number<4;
                 float dy=point.Y-(d.Ground.Y-d.Height+SeedSeatOffset(main,1));
                 float width=d.Width*SeedBodyScale(0,main,1),height=width*body.Height/body.Width;
                 if(Math.Abs(dx)>width || Math.Abs(dy)>height)continue;
@@ -404,18 +366,51 @@ namespace MountainTide
         void DrawSeedFreight(Graphics g, FieldDrone d, float h)
         {
             SeedFlight flight = state.GetSeederFlight(d.Number);
-            bool docking = d.Phase == FlightPhase.Transfer;
-            if (flight.Count == 0 && (!docking || d.SeedReturning || SeedLoadShare(ManualFieldTarget()) == 0)) return;
-            WarehouseLot lot = flight.Count > 0 ? flight.Cargo[0] : state.SeedWarehouse[0];
-            float x = 0, y = h * .29f;
-            if (docking)
-            {
-                float p = SmoothFlight(d.Age / SeedTransferSeconds);
-                if (flight.Returning) p = 1 - p;
-                x -= 24 * (1 - p); y -= 4 * (float)Math.Sin(Math.PI * p);
+            if(d.Phase!=FlightPhase.Transfer){
+                if(flight.Cargo.Count>0){
+                    WarehouseLot next=flight.Cargo[0];
+                    Bitmap packet=next.Premium?premiumPackets[next.CropId]:art.SeedPackets[next.CropId];
+                    Sprite(g,packet,-7,h*.29f-3,14,14);
+                }
+                return;
             }
-            Bitmap packet = lot.Premium ? premiumPackets[lot.CropId] : art.SeedPackets[lot.CropId];
-            Sprite(g, packet, x - 7, y - 3, 14, 14);
+            int count=flight.Returning?flight.Count:d.LoadingSeeds==null?0:d.LoadingSeeds.Count;
+            if(count==0)return;
+            int steps=Math.Min(count,FarmState.CellCount);
+            double duration=Math.Min(1,1.65/steps), progress=d.Age/SeedTransferSeconds;
+            int hub=d.Number<4?0:4+(d.Number-4)/4*4;
+            float middle=(SeedDockPoint(hub).X+SeedDockPoint(hub+1).X)/2;
+            float side=middle>=d.Home.X?1:-1;
+            for(int j=0;j<steps;j++){
+                double start=steps==1?0:(1-duration)*j/(steps-1);
+                if(progress<start || progress>start+duration)continue;
+                int index=steps==1?0:(int)((long)j*(count-1)/(steps-1));
+                WarehouseLot lot=null;
+                if(flight.Returning){
+                    foreach(WarehouseLot cargo in flight.Cargo){
+                        if(index<cargo.Quantity){lot=cargo;break;}
+                        index-=cargo.Quantity;
+                    }
+                }else lot=state.WarehouseBag(d.LoadingSeeds[index]);
+                if(lot!=null){
+                    float p=SmoothFlight((progress-start)/duration);
+                    DrawMovingSeedBag(g,d,h,lot,side,flight.Returning?1-p:p,flight.Returning);
+                }
+            }
+        }
+        void DrawMovingSeedBag(Graphics g,FieldDrone d,float h,WarehouseLot lot,float side,float p,bool returning)
+        {
+            float arc=(float)Math.Sin(Math.PI*p);
+            float x=side*(1-p)*d.Width*.67f,y=h*.07f-arc*25,size=17+arc*5;
+            for(int k=1;k<=3;k++){
+                float follow=p+(returning?1:-1)*k*.09f;
+                if(follow<=0 || follow>=1)continue;
+                float tx=side*(1-follow)*d.Width*.67f,ty=h*.07f-(float)Math.Sin(Math.PI*follow)*25;
+                g.FillEllipse(B(Col("8d682e")),tx-1.7f,ty-.5f,3.8f,2.6f);
+                g.FillEllipse(B(Col("f5d577")),tx-1.3f,ty-.4f,3,1.8f);
+            }
+            Bitmap packet=lot.Premium?premiumPackets[lot.CropId]:art.SeedPackets[lot.CropId];
+            Sprite(g,packet,x-size/2,y-size/2,size,size);
         }
     }
 }

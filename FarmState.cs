@@ -23,18 +23,24 @@ namespace MountainTide
         public long Planted;
         public bool Watered;
         public bool Premium, AutoFed;
+        // Existing saves use AutoFed for the per-crop fertilizer application.
+        [XmlIgnore] public bool Fertilized {get{return AutoFed;} internal set{AutoFed=value;}}
         [System.ComponentModel.DefaultValue(0)] public int LegacyYieldBonus;
     }
     public sealed partial class FarmState
     {
         public const int Scarecrow=0, Cultivator=1, Drone=2, PestMachine=3, WaterDrone=4, FertilizerDrone=5, SeederDrone=6;
         public const int FertilizerItem=5;
-        public const int MaxDrones=CellCount;
+        public const int FirstCatchItem=FertilizerItem+1;
+        public const int MaxDrones=CellCount; // Legacy save capacity and the stride for unique aircraft IDs.
+        public const int SeederExpansionPlots=24;
         public static readonly int[] CropOrder={0,3,1,2,4};
         public static readonly string[] Machines = {"驱鸟无人机","种子培育仪","采收无人机","治虫无人机","浇水无人机","施肥无人机","播种无人机"};
-        public static readonly string[] Effects = {"飞往有鸟害的田块，驱走鸟群。","每台可独立将最多十袋同种普通种子培育为优种。","慢速飞往成熟作物，逐块收割。","飞到虫害田块清除害虫。","飞到出现水滴的作物旁浇水。","每茬自动施一次肥，每块消耗一袋库存化肥。","到种子仓领种，按投放先后飞往空田逐袋播种。"};
+        public static readonly string[] Effects = {"飞往有鸟害的田块，驱走鸟群。","每台可独立将最多十袋同种普通种子培育为优种。","慢速飞往成熟作物，逐块收割。","飞到虫害田块清除害虫。","飞到出现水滴的作物旁浇水。","每茬自动施一次肥，每块消耗一袋库存化肥。","在泊位轮流领种，按投放顺序播下。"};
         public static readonly int[] Costs = {80,55,100,140,110,150,200};
-        const int CurrentSaveVersion=4;
+        // Same order as Machines: bird, cultivator, harvest, pest, water, fertilizer, seeder.
+        public static readonly int[] MachinePurchaseLimits = {2,3,8,2,6,3,8};
+        const int CurrentSaveVersion=5;
         public int SaveVersion;
         public int HarvestCount;
         public bool LegacySeedCatalog;
@@ -48,6 +54,8 @@ namespace MountainTide
         [XmlElement("Tide")] // Read the balance from existing farm saves.
         public int StarCredits;
         public int[] Seeds={5,0,0,0,0}, Stock=new int[5];
+        public int[] CatchStock;
+        public bool[] CatchDiscovered;
         public bool[] MachinesOwned;
         public bool ShouldSerializeMachinesOwned(){return false;}
         public const int FreePlotCount=5, Columns=9, Rows=4, CellCount=Columns*Rows;
@@ -71,6 +79,7 @@ namespace MountainTide
         {
             FarmState s=new FarmState();s.Beginning=now;s.SaveVersion=CurrentSaveVersion;
             s.Plots=Grassland();
+            s.InitCatches();
             return s;
         }
         static Plot[] Grassland(){Plot[] cells=new Plot[CellCount];for(int i=0;i<cells.Length;i++)cells[i]=new Plot();return cells;}
@@ -83,12 +92,14 @@ namespace MountainTide
             return true;
         }
         public bool Uproot(int i){
-            if(!Plots[i].Opened||Plots[i].CropId<0||Plots[i].CareExecuting)return false;
-            ClearPlant(i);return true;
+            lock(tradeLock){
+                if(!Plots[i].Opened||Plots[i].CropId<0||Plots[i].CareExecuting)return false;
+                ClearPlant(i);return true;
+            }
         }
         void ClearPlant(int i){
             Plot p=Plots[i];p.CropId=-1;p.Planted=0;p.Watered=false;
-            p.Premium=false;p.AutoFed=false;p.LegacyYieldBonus=0;ResetCare(i);
+            p.Premium=false;p.Fertilized=false;p.LegacyYieldBonus=0;ResetCare(i);
         }
         public void ImportOldPlots(long now){
             // Transfer the old fixed beds before giving this farm a free choice of five sites.
@@ -171,7 +182,7 @@ namespace MountainTide
         bool CanPlant(int i){return i>=0&&i<Plots.Length&&Plots[i].Opened&&Plots[i].CropId<0;}
         void Plant(int i,int id,long now,bool premium){
             Plot plot=Plots[i];plot.CropId=id;plot.Planted=now;plot.Watered=false;
-            plot.Premium=premium;plot.AutoFed=false;plot.LegacyYieldBonus=0;ResetCare(i);
+            plot.Premium=premium;plot.Fertilized=false;plot.LegacyYieldBonus=0;ResetCare(i);
         }
         public const int WaterBonusSeconds=5;
         public bool CanWater(int i,long now){
@@ -191,19 +202,36 @@ namespace MountainTide
             p.Planted-=WaterBonusSeconds;
             ClearWaterAlert(i);
         }
-        public bool Feed(int i,long now)
+        public const int FertilizerBonusSeconds=20;
+        public bool CanFeed(int i,long now)
         {
-            if(Fertilizer<1 || Plots[i].CropId<0 || Plots[i].CareExecuting || Left(i,now)==0)return false;
-            Fertilizer--;Plots[i].Planted-=20;return true;
+            if(i<0||i>=Plots.Length||Fertilizer<1)return false;
+            Plot p=Plots[i];
+            return p.Opened&&p.CropId>=0&&!p.Fertilized&&!p.CareExecuting&&p.FrozenYield<0&&
+                now>=p.Planted&&Left(i,now)>0;
+        }
+        public bool Feed(int i,long now){return TryFeed(i,now,false);}
+        bool TryFeed(int i,long now,bool automatic)
+        {
+            lock(tradeLock){
+                if((automatic&&MachineCount(FertilizerDrone)==0)||!CanFeed(i,now))return false;
+                Plot p=Plots[i];
+                Fertilizer--;
+                p.Planted-=FertilizerBonusSeconds;
+                p.Fertilized=true;
+                return true;
+            }
         }
         public int Harvest(int i,long now)
         {
-            int id=Plots[i].CropId;if(id<0 || Left(i,now)>0)return 0;
-            int qty=GetCareYield(i,now,BaseYield(Plots[i]));Stock[id]+=qty;
-            ClearPlant(i);
-            HasHarvested=true;
-            if(HarvestCount<int.MaxValue)HarvestCount++;
-            return qty;
+            lock(tradeLock){
+                int id=Plots[i].CropId;if(id<0 || Left(i,now)>0)return 0;
+                int qty=GetCareYield(i,now,BaseYield(Plots[i]));Stock[id]+=qty;
+                ClearPlant(i);
+                HasHarvested=true;
+                if(HarvestCount<int.MaxValue)HarvestCount++;
+                return qty;
+            }
         }
         static readonly int[] HarvestUnlocks={0,5,10,1,20};
         public bool CropUnlocked(int id){
@@ -217,29 +245,52 @@ namespace MountainTide
         }
         public const int MaxTradeQuantity=200, FertilizerPrice=4;
         readonly object tradeLock=new object();
+        void InitCatches(){
+            CatchStock=new int[FishingCatch.All.Length];
+            CatchDiscovered=new bool[FishingCatch.All.Length];
+        }
+        public bool AddCatch(int index){
+            lock(tradeLock){
+                if(index<0||index>=FishingCatch.All.Length||CatchStock[index]==int.MaxValue)return false;
+                CatchStock[index]++;
+                CatchDiscovered[index]=true;
+                return true;
+            }
+        }
+        public static bool IsCatchItem(int item){
+            return item>=FirstCatchItem&&item<FirstCatchItem+FishingCatch.All.Length;
+        }
         public static int TradePrice(bool buying,bool sea,int item){
+            if(IsCatchItem(item)){
+                FishingCatch entry=FishingCatch.All[item-FirstCatchItem];
+                bool acceptsCatch=entry.IsFish?!sea:sea;
+                return !buying&&acceptsCatch?entry.Price:0;
+            }
             if(buying&&item==FertilizerItem)return FertilizerPrice;
             if(item<0||item>=Crop.All.Length)return 0;
             if(buying)return Crop.All[item].SeedCost;
             return sea?Crop.All[item].StarPrice:Crop.All[item].CashPrice;
         }
         public int TradeHeld(bool buying,int item){
+            if(!buying&&IsCatchItem(item))return CatchStock[item-FirstCatchItem];
             if(buying&&item==FertilizerItem)return Fertilizer;
             if(item<0||item>=Crop.All.Length)return 0;
             return buying?Seeds[item]:Stock[item];
         }
         public int TradeLimit(bool buying,bool sea,int item){
+            int price=TradePrice(buying,sea,item);
+            if(price<=0)return 0;
             int held=TradeHeld(buying,item);
             if(buying){
                 if(item!=FertilizerItem&&!CropUnlocked(item))return 0;
                 if(held<0||Cash<=0)return 0;
-                int affordable=Cash/TradePrice(true,sea,item);
+                int affordable=Cash/price;
                 return Math.Min(MaxTradeQuantity,Math.Min(affordable,int.MaxValue-held));
             }
             if(held<=0)return 0;
             int balance=sea?StarCredits:Cash;
             if(balance<0)return 0;
-            int payable=(int.MaxValue-balance)/TradePrice(false,sea,item);
+            int payable=(int.MaxValue-balance)/price;
             return Math.Min(MaxTradeQuantity,Math.Min(held,payable));
         }
         public bool TryTrade(bool buying,bool sea,int item,int quantity){
@@ -250,7 +301,7 @@ namespace MountainTide
                     Cash-=total;
                     if(item==FertilizerItem)Fertilizer+=quantity;else Seeds[item]+=quantity;
                 }else{
-                    Stock[item]-=quantity;
+                    if(IsCatchItem(item))CatchStock[item-FirstCatchItem]-=quantity;else Stock[item]-=quantity;
                     if(sea)StarCredits+=total;else Cash+=total;
                 }
                 return true;
@@ -308,6 +359,13 @@ namespace MountainTide
             }else if(!ValidAutomation())return false;
             if(SaveVersion<4)StartSeedWarehouse();
             else if(!ValidSeedWarehouse())return false;
+            if(SaveVersion<5)InitCatches();
+            else {
+                if(CatchStock==null||CatchStock.Length!=FishingCatch.All.Length||
+                   CatchDiscovered==null||CatchDiscovered.Length!=FishingCatch.All.Length||
+                   Array.Exists(CatchStock,n=>n<0))return false;
+                for(int i=0;i<CatchStock.Length;i++)if(CatchStock[i]>0)CatchDiscovered[i]=true;
+            }
             long now=Now+(original?TimeBonus:0);
             if(fixedBeds)ImportOldPlots(now);
             else if(IsWideField(Plots.Length))ImportWideField(now);

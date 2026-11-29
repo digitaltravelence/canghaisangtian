@@ -58,24 +58,50 @@ namespace MountainTide
             else if(panel=="cultivation")DrawCultivation(g);
             else DrawAutomation(g);
         }
-        double seedDepotAnnounceUntil=-1;
+        double workshopNoticeUntil=-1;
+        string workshopNotice="";
+        static string MachineUnit(int id){return id==FarmState.Cultivator?"台":"架";}
+
+        void BuyWorkshopMachine(int id)
+        {
+            if(id<0||id>=FarmState.Machines.Length)return;
+            int limit=FarmState.MachinePurchaseLimits[id];
+            bool firstSeeder=id==FarmState.SeederDrone&&!state.SeedWarehouseUnlocked;
+            if(state.Equip(id)){
+                Store();
+                workshopNotice=firstSeeder?"首架播种机已到农场，种子仓已解锁。":
+                    "已购入"+FarmState.Machines[id]+"，现有 "+state.MachineCount(id)+" / "+limit+" "+MachineUnit(id)+"。";
+            }else{
+                string hint=state.MachineUnlockHint(id);
+                workshopNotice=state.MachineCount(id)>=limit?"已达工坊购买上限。":
+                    hint.Length>0?hint:"还差 "+(state.MachinePrice(id)-state.StarCredits)+" 星元。";
+            }
+            workshopNoticeUntil=T+5;
+            Tell(workshopNotice);
+        }
+
         void DrawWorkshop(Graphics g)
         {
-            TextAt(g,"购买后设备会送到农场。同类设备可以增购，下一台的价格随数量递增。",15,Col("626f54"),264,139,745,30);
+            bool hasNotice=T<workshopNoticeUntil;
+            string intro="同类设备逐台加价。购买第 5 架及以后的播种机，需开垦 "+FarmState.SeederExpansionPlots+" 块农田。";
+            TextAt(g,hasNotice?workshopNotice:intro,15,hasNotice?Col("416442"):Col("626f54"),264,139,745,30,hasNotice);
             for(int slot=0;slot<WorkshopOrder.Length;slot++){
                 int id=WorkshopOrder[slot],x=258+slot%2*385,y=179+slot/2*91;
+                int owned=state.MachineCount(id),limit=FarmState.MachinePurchaseLimits[id],price=state.MachinePrice(id);
+                bool full=owned>=limit;
+                string hint=state.MachineUnlockHint(id);
+                string held="持有 "+owned+" / "+limit+" "+MachineUnit(id);
+                if(!full&&hint.Length==0&&state.StarCredits<price)held+="  差"+(price-state.StarCredits)+"星元";
                 Plate(g,x,y,375,83,Col("f6e9c9"),Col("d4bd8a"),8);
                 FitSprite(g,DeviceIcon(id),x+8,y+9,54,51);
-                TextAt(g,FarmState.Machines[id],17,ink,x+70,y+5,190,26,true);
-                TextAt(g,"持有 "+state.MachineCount(id)+(id==FarmState.Cultivator?" 台":" 架"),13,Col("64725c"),x+70,y+31,162,20);
-                string hint=state.MachineUnlockHint(id);
+                TextAt(g,FarmState.Machines[id],17,ink,x+70,y+5,167,26,true);
+                TextAt(g,held,13,Col("64725c"),x+70,y+31,169,20);
+                if(owned>limit)hint="已超过工坊购买上限，现有设备均可继续使用。";
                 TextAt(g,hint.Length>0?hint:FarmState.Effects[id],13,Col("626b51"),x+12,y+56,350,22);
-                bool full=state.MachineCount(id)>=FarmState.MaxDrones;
-                ModalButton(g,x+242,y+11,123,full?"已满":state.MachinePrice(id)+" 星元","equip"+id,state.CanEquip(id));
+                ModalButton(g,x+242,y+11,123,full?"已达上限":price+" 星元","equip"+id,state.CanEquip(id));
             }
             TextAt(g,"持有 "+state.StarCredits+" 星元",18,ink,265,561,360,45,true);
             if(state.SeedWarehouseUnlocked)ModalButton(g,668,562,126,"打开种子仓","open-seed-depot",true,false);
-            if(seedDepotAnnounceUntil>T)TextAt(g,"种子仓已随首架播种机解锁",14,Col("416442"),445,561,219,43,true);
             ModalButton(g,809,562,201,"管理种子培育仪","open-cultivation",state.MachineCount(FarmState.Cultivator)>0,false);
         }
         void DrawAutomation(Graphics g)
@@ -96,7 +122,7 @@ namespace MountainTide
             g.FillRectangle(B(Col("d7c9a8")),263,378,750,1);
             TextAt(g,"播种无人机 · 种子仓",20,ink,264,392,500,36,true);
             ModalButton(g,855,390,149,state.AutoSowEnabled&&owned?"自动播种  开":"自动播种  关","sow-switch",owned,state.AutoSowEnabled&&owned);
-            TextAt(g,owned?"把背包里的种子依次放入仓内，无人机会按投放顺序前往空田播种。":"在科技工坊购买第一架播种无人机，即可同时解锁农田旁的种子仓。",15,Col("607052"),264,435,743,30);
+            TextAt(g,owned?"把背包里的种子放进仓内。播种机在泊位轮流领种，按投放顺序播下。":"在科技工坊购买第一架播种无人机，即可同时解锁农田旁的种子仓。",15,Col("607052"),264,435,743,30);
             Plate(g,264,483,744,58,Col("eae6cc"),Col("c6b387"),8);
             string stock=owned?"仓内 "+state.WarehouseSeedCount+" 袋     机上 "+state.SeederCargoCount+" 袋":"种子仓尚未解锁";
             TextAt(g,stock,17,ink,280,492,452,38,true);

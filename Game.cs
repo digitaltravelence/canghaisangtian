@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -21,6 +21,10 @@ namespace MountainTide
         readonly GamePointer shovelPointer;
         readonly GamePointer[] seedPointers=new GamePointer[Crop.All.Length];
         readonly Bitmap farm,port,house;
+        readonly Bitmap soilTile;
+        FrameSurface sceneFrame;
+        Rectangle viewport;
+        bool resizedSincePaint;
         readonly FarmEntrances entrances;
         readonly SceneryMotion farmMotion,houseMotion,harborMotion;
         readonly PaintedPart windmill;
@@ -73,6 +77,7 @@ namespace MountainTide
             using(Graphics g=Graphics.FromImage(house))g.DrawImageUnscaled(clearWindow,181,188);
             entrances=new FarmEntrances(farm,house);
             DrawGrassPlots(farm);
+            soilTile=CreateSoilTile();
             using(Stream sky=Assembly.GetExecutingAssembly().GetManifestResourceStream("clear-sky.png"))
             using(Bitmap cleared=new Bitmap(sky))
             using(Graphics g=Graphics.FromImage(farm))g.DrawImageUnscaled(cleared,0,0);
@@ -85,15 +90,16 @@ namespace MountainTide
             farmMotion=new SceneryMotion(farm,"farm-motion.png");
             houseMotion=new SceneryMotion(house,"house-motion.png");
             harborMotion=new SceneryMotion(port,"harbor-motion.png");
-            Text="沧海桑田";DoubleBuffered=true;KeyPreview=true;BackColor=Color.FromArgb(28,42,37);
+            Text="沧海桑田";KeyPreview=true;BackColor=Color.FromArgb(28,42,37);
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Rectangle work=Screen.PrimaryScreen.WorkingArea;
             int width=Math.Min(1280,Math.Min(work.Width-42,(work.Height-76)*16/9));ClientSize=new Size(width,width*9/16);
             MinimumSize=new Size(740,450);StartPosition=FormStartPosition.CenterScreen;
-            SetStyle(ControlStyles.ResizeRedraw|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint,true);
+            SetStyle(ControlStyles.ResizeRedraw|ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint,true);
+            SetStyle(ControlStyles.OptimizedDoubleBuffer,false);
             audio=new FarmAudio(Path.Combine(save.DirectoryPath,AudioPreferences.FileName));
             audio.StartMusic();
-            timer.Interval=25;timer.Tick+=Tick;timer.Start();
+            last=T;timer.Interval=15;timer.Tick+=Tick;timer.Start();
         }
         static Bitmap Map(string name)
         {
@@ -108,9 +114,20 @@ namespace MountainTide
         void Store(){try{save.Write(state);saveFailed=false;}catch(IOException){saveFailed=true;}catch(UnauthorizedAccessException){saveFailed=true;}}
         void Tick(object sender,EventArgs e)
         {
-            double t=T,dt=Math.Min(.16,t-last);last=t;
+            double t=T,elapsed=Math.Min(.20,Math.Max(0,t-last));last=t;
             if(t-travelAt<.9 && t-travelAt>=.4 && !travelSwitched)SwitchWorld();
             if(t-travelAt>=.9&&!travelSwitched&&travelAt>=0)SwitchWorld();
+            // Keep flight, care and walking on one clock. Split a delayed tick into short movement steps.
+            int steps=Math.Max(1,(int)Math.Ceiling(elapsed*30));
+            double dt=elapsed/steps;
+            long now=state.Now;
+            for(int i=0;i<steps;i++)AdvanceMovement(dt,t-elapsed+(i+1)*dt,now);
+            AdvanceFishing(elapsed);
+            CheckAutomationMilestone();
+            if(WindowState!=FormWindowState.Minimized){UpdatePointer();resizedSincePaint=false;Invalidate();}
+        }
+        void AdvanceMovement(double dt,double t,long now)
+        {
             float dx=destination.X-player.X,dy=destination.Y-player.Y;
             double distance=Math.Sqrt(dx*dx+dy*dy);
             if(walking){
@@ -120,9 +137,7 @@ namespace MountainTide
             }
             if(doorAt>=0)AdvanceEntrance(t);
             TickFieldCare(dt);
-            UpdateHarvestFleet(dt,state.Now);
-            CheckAutomationMilestone();
-            if(WindowState!=FormWindowState.Minimized){UpdatePointer();Invalidate();}
+            UpdateHarvestFleet(dt,now);
         }
         void SwitchWorld()
         {
@@ -175,6 +190,7 @@ namespace MountainTide
             }
             if(action.StartsWith("plot")){
                 int i=int.Parse(action.Substring(4));Plot p=state.Plots[i];
+                if(tool=="feed"&&p.CropId==queuedCrop&&p.Fertilized){Tell(AlreadyFertilized);return;}
                 if(p.CropId!=queuedCrop||p.Planted!=queuedPlanted){if(tool!="harvest")tool="hand";Tell("这格作物已变化，请重新选择。");return;}
                 Tend(i);return;
             }
@@ -267,18 +283,24 @@ namespace MountainTide
                 new PointF(from.X+nx*(atlas.Height-start),from.Y+ny*(atlas.Height-start))};
             g.DrawImage(atlas,dest,new Rectangle(sample*width,0,width,atlas.Height),GraphicsUnit.Pixel);
         }
-        void DrawSoil(Graphics g,int i)
+        Bitmap CreateSoilTile()
         {
-            PointF p=Bed(i);
-            if(state.Plots[i].Opened){
-                // Map the original painted diamond's four tips to the four cell corners.
-                // A narrow grass margin keeps adjoining beds readable after tilling.
+            var tile=new Bitmap(2*ColumnWidth+4,2*RowHeight+4,PixelFormat.Format32bppPArgb);
+            PointF p=new PointF(tile.Width/2,tile.Height/2+.5f);
+            using(Graphics g=Graphics.FromImage(tile)){
+                g.InterpolationMode=InterpolationMode.Bilinear;
                 const float inset=.94f;
                 PointF[] dest={new PointF(p.X-ColumnWidth*inset,p.Y),
                     new PointF(p.X-RowShift*inset,p.Y-RowHeight*inset),
                     new PointF(p.X+RowShift*inset,p.Y+RowHeight*inset)};
                 g.DrawImage(art.Soil,dest,new Rectangle(0,0,art.Soil.Width,art.Soil.Height),GraphicsUnit.Pixel);
             }
+            return tile;
+        }
+        void DrawSoil(Graphics g,int i)
+        {
+            PointF p=Bed(i);
+            if(state.Plots[i].Opened)g.DrawImageUnscaled(soilTile,(int)p.X-soilTile.Width/2,(int)p.Y-soilTile.Height/2);
             bool aiming=drawer==""&&(tool=="seed"||tool=="shovel")&&hover=="plot"+i;
             if(panel!=""||!(aiming||(drawer!=""&&i==activePlot)))return;
             PointF[] edge=Corners(p);
@@ -378,7 +400,7 @@ namespace MountainTide
         {
             double sceneTime=paintedTime=T;
             (Sea?harborMotion:InField?farmMotion:houseMotion).Update(sceneTime);
-            g.InterpolationMode=InterpolationMode.Bilinear;g.DrawImage(Sea?port:InField?farm:house,0,0,W,H);
+            g.InterpolationMode=InterpolationMode.Bilinear;g.DrawImageUnscaled(Sea?port:InField?farm:house,0,0);
             if(scene==Scene.House){
                 DrawWindowFlock(g,sceneTime);
                 DrawRoomBreeze(g,sceneTime);
@@ -407,6 +429,7 @@ namespace MountainTide
             }else{
                 windmill.Draw(g,789.5f,85.5f,(float)(sceneTime*29%360),1,1,25.5f,29.5f);
                 DrawMarker(g);DrawFarmer(g);HitBox(98,90,420,224,"harbor");HitBox(852,57,402,254,"tech");
+                DrawBoatPrompt(g);
             }
             DrawBuildingLabels(g);
             if(floatEnd>T){double elapsed=1.4-(floatEnd-T);float y=floatPoint.Y-52-(float)elapsed*21;
@@ -414,15 +437,45 @@ namespace MountainTide
                 TextAt(g,floatText,15,gold,floatPoint.X-81,y,162,32,true,true);}
         }
         protected override void OnPaintBackground(PaintEventArgs e){}
+        public override void Refresh(){resizedSincePaint=false;base.Refresh();}
+        protected override void OnClientSizeChanged(EventArgs e)
+        {
+            base.OnClientSizeChanged(e);
+            Size size=ClientSize;
+            if(size.Width<1||size.Height<1){viewport=Rectangle.Empty;return;}
+            scale=Math.Min(size.Width/(float)W,size.Height/(float)H);
+            int width=Math.Max(1,(int)Math.Round(W*scale)),height=Math.Max(1,(int)Math.Round(H*scale));
+            viewport=new Rectangle((size.Width-width)/2,(size.Height-height)/2,width,height);
+            offsetX=viewport.X;offsetY=viewport.Y;
+            resizedSincePaint=true;
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);Graphics g=e.Graphics;g.Clear(BackColor);
-            scale=Math.Min(ClientSize.Width/(float)W,ClientSize.Height/(float)H);
-            offsetX=(ClientSize.Width-W*scale)/2;offsetY=(ClientSize.Height-H*scale)/2;
-            g.TranslateTransform(offsetX,offsetY);g.ScaleTransform(scale,scale);g.SetClip(new Rectangle(0,0,W,H));
-            g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            hits.Clear();DrawWorld(g);DrawHud(g);
-            if(panel!=""){hits.Clear();DrawPanel(g);}
+            base.OnPaint(e);
+            if(viewport.IsEmpty)return;
+            if(sceneFrame==null){sceneFrame=new FrameSurface(W,H);resizedSincePaint=false;}
+            if(!resizedSincePaint){
+                Graphics g=sceneFrame.Graphics;
+                GraphicsState saved=g.Save();
+                try{DrawFrame(g);}finally{g.Restore(saved);}
+            }
+            resizedSincePaint=false;
+            if(viewport.Size!=ClientSize){
+                Brush bar=B(BackColor);
+                e.Graphics.FillRectangle(bar,0,0,ClientSize.Width,viewport.Top);
+                e.Graphics.FillRectangle(bar,0,viewport.Bottom,ClientSize.Width,ClientSize.Height-viewport.Bottom);
+                e.Graphics.FillRectangle(bar,0,viewport.Top,viewport.Left,viewport.Height);
+                e.Graphics.FillRectangle(bar,viewport.Right,viewport.Top,ClientSize.Width-viewport.Right,viewport.Height);
+            }
+            sceneFrame.Present(e.Graphics,viewport);
+        }
+        void DrawFrame(Graphics g)
+        {
+            hits.Clear();
+            if(panel=="fishing"||(panel=="settings"&&settingsReturnPanel=="fishing"))
+                DrawFishing(g);
+            else {DrawWorld(g);DrawHud(g);}
+            if(panel!=""&&panel!="fishing"){hits.Clear();DrawPanel(g);}
             DrawSettingsButton(g);
             DrawTouchTool(g);
             if(doorAt>=0){
@@ -434,7 +487,7 @@ namespace MountainTide
                 using(Brush b=new SolidBrush(Color.FromArgb(Math.Max(0,a),247,232,179)))g.FillRectangle(b,0,0,W,H);
                 using(Pen pen=new Pen(Color.FromArgb(Math.Max(0,a),255,250,214),4))g.DrawEllipse(pen,640-(float)p*760,360-(float)p*760,(float)p*1520,(float)p*1520);}
         }
-        protected override void Dispose(bool disposing){if(disposing){timer.Stop();timer.Dispose();if(audio!=null)audio.Dispose();Cursor=Cursors.Default;pluck.Dispose();shovelPointer.Dispose();DisposeToolPointers();DisposeSeedDepotArt();foreach(GamePointer p in seedPointers)p.Dispose();entrances.Dispose();flightWindow.Dispose();windmill.Dispose();windowFlowers.Dispose();leftCurtain.Dispose();rightCurtain.Dispose();shelfVine.Dispose();farm.Dispose();port.Dispose();house.Dispose();art.Dispose();foreach(Font f in fonts.Values)f.Dispose();foreach(Brush b in brushes.Values)b.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){timer.Stop();timer.Dispose();if(sceneFrame!=null)sceneFrame.Dispose();soilTile.Dispose();if(audio!=null)audio.Dispose();Cursor=Cursors.Default;pluck.Dispose();shovelPointer.Dispose();DisposeToolPointers();DisposeSeedDepotArt();boatHull.Dispose();DisposeFishingArt();foreach(GamePointer p in seedPointers)p.Dispose();entrances.Dispose();flightWindow.Dispose();windmill.Dispose();windowFlowers.Dispose();leftCurtain.Dispose();rightCurtain.Dispose();shelfVine.Dispose();farm.Dispose();port.Dispose();house.Dispose();art.Dispose();foreach(Font f in fonts.Values)f.Dispose();foreach(Brush b in brushes.Values)b.Dispose();}base.Dispose(disposing);}
         protected override void OnFormClosing(FormClosingEventArgs e){Store();base.OnFormClosing(e);}
         string FindAction(PointF p)
         {
@@ -444,13 +497,14 @@ namespace MountainTide
                 if((hits[i].Action=="cultivator-field"||hits[i].Action=="seed-depot-field")&&FarmerCovers(p))continue;
                 return hits[i].Enabled?hits[i].Action:"";
             }
+            if(Sea&&panel==""&&drawer==""&&FishingBoatAt(p))return "fishing-boat";
             if(panel==""&&InField){
                 string entry=entrances.At(p);
                 if(entry!="")return FarmerCovers(p)?"":entry;
                 int ground=GroundAt(p);
-                if(ground>=0&&drawer!="")return "plot"+ground;
                 bool behindFarmer=FarmerCovers(p);
                 int plant=VisiblePlantAt(p,behindFarmer);
+                if(ground>=0&&drawer!="")return "plot"+(IsMature(plant)?plant:ground);
                 bool groundTool=drawer==""&&(tool=="seed"||tool=="shovel");
                 if(plant>=0&&(!groundTool||IsMature(plant)||IsMature(ground)))return "plot"+plant;
                 if(ground>=0&&(!behindFarmer||groundTool&&!IsMature(ground)))return "plot"+ground;
@@ -472,15 +526,17 @@ namespace MountainTide
             }
             return -1;
         }
-        PointF WorldPoint(MouseEventArgs e){return new PointF((e.X-offsetX)/scale,(e.Y-offsetY)/scale);}
+        PointF WorldPoint(int x,int y){return viewport.IsEmpty?new PointF(-1,-1):new PointF((x-offsetX)*W/viewport.Width,(y-offsetY)*H/viewport.Height);}
+        PointF WorldPoint(MouseEventArgs e){return WorldPoint(e.X,e.Y);}
+        static bool InsideWorld(PointF p){return p.X>=0 && p.X<W && p.Y>=0 && p.Y<H;}
         bool IsMature(int i){return i>=0&&state.Plots[i].CropId>=0&&state.Left(i,state.Now)==0;}
-        bool Ripe(string action){return InField&&panel==""&&drawer==""&&action.StartsWith("plot")&&IsMature(int.Parse(action.Substring(4)));}
+        bool Ripe(string action){return InField&&panel==""&&action.StartsWith("plot")&&IsMature(int.Parse(action.Substring(4)));}
         void UpdatePointer(){
-            if(CareInputLocked){hover="";Cursor=Cursors.Default;return;}
-            hover=mouse.X<0||T-travelAt<.9||doorAt>=0?"":FindAction(mouse);
+            if(CareInputLocked || !InsideWorld(mouse)){hover="";Cursor=Cursors.Default;return;}
+            hover=T-travelAt<.9||doorAt>=0?"":FindAction(mouse);
             Cursor desired=hover==""||hover.StartsWith("plot")?Cursors.Default:Cursors.Hand;
-            if(InField&&panel==""&&drawer==""&&T-travelAt>=.9&&doorAt<0&&mouse.X>=0){
-                Cursor selected=heldCrop!=""&&hover==heldCrop?pluck.Value:SelectedToolPointer();
+            if(InField&&panel==""&&T-travelAt>=.9&&doorAt<0){
+                Cursor selected=heldCrop!=""&&hover==heldCrop?pluck.Value:drawer==""?SelectedToolPointer():null;
                 if(selected!=null)desired=selected;
             }
             if(Cursor!=desired)Cursor=desired;
@@ -511,8 +567,10 @@ namespace MountainTide
             if(FindAction(mouse)==target&&Ripe(target))Action(target);UpdatePointer();Refresh();
         }
         protected override void OnMouseDown(MouseEventArgs e){
-            base.OnMouseDown(e);if(CareInputLocked)return;TrackContact(WorldPoint(e),true);if(T-travelAt<.9||doorAt>=0)return;
+            base.OnMouseDown(e);if(CareInputLocked||!viewport.Contains(e.Location))return;TrackContact(WorldPoint(e),true);if(T-travelAt<.9||doorAt>=0)return;
             if(e.Button==MouseButtons.Right&&panel=="settings"){CloseSoundSettings();Refresh();return;}
+            if(e.Button==MouseButtons.Right&&panel=="fishing"){LeaveFishing();Refresh();return;}
+            if(e.Button==MouseButtons.Right&&panel=="catch-bag"){Action("back-catch-bag");Refresh();return;}
             if(e.Button==MouseButtons.Right&&InTradeCatalog&&tradeItem>=0){CloseTradeDetail();Refresh();return;}
             if(e.Button==MouseButtons.Right){mouse=WorldPoint(e);StopWalking();CloseDrawer();panel="";tool="hand";UpdatePointer();Refresh();return;}
             if(e.Button!=MouseButtons.Left)return;mouse=WorldPoint(e);
@@ -529,7 +587,7 @@ namespace MountainTide
         }
         protected override void OnMouseWheel(MouseEventArgs e){
             base.OnMouseWheel(e);
-            if(CareInputLocked)return;
+            if(CareInputLocked||!viewport.Contains(e.Location))return;
             if(panel=="seed-depot"&&ScrollSeedDepot(WorldPoint(e),e.Delta)){UpdatePointer();Refresh();return;}
             if(InTradeCatalog&&tradeItem<0&&ScrollTradeCatalog(WorldPoint(e),e.Delta)){UpdatePointer();Refresh();}
         }
@@ -544,11 +602,13 @@ namespace MountainTide
             if(e.KeyCode==Keys.F11){ToggleFullScreen();return;}
             if(doorAt>=0)return;
             if(e.KeyCode==Keys.Escape&&panel=="settings"){CloseSoundSettings();Refresh();return;}
+            if(FishingKeyDown(e)){Refresh();return;}
+            if(e.KeyCode==Keys.Escape&&panel=="catch-bag"){Action("back-catch-bag");Refresh();return;}
             if(InTradeCatalog&&tradeItem>=0&&TradeDetailKey(e.KeyCode)){e.Handled=true;e.SuppressKeyPress=true;Refresh();return;}
             if(e.KeyCode==Keys.Escape){StopWalking();if(panel!="")panel="";else if(drawer!="")CloseDrawer();else if(fullscreen)ToggleFullScreen();else tool="hand";Refresh();return;}
             if(panel!=""||T-travelAt<.9)return;
             switch(e.KeyCode){
-                case Keys.D1:case Keys.NumPad1:if(InField)Action("hand");break;
+                case Keys.D1:case Keys.NumPad1:if(InField)Action("tools");break;
                 case Keys.D2:case Keys.NumPad2:if(InField)Action("seeds");break;
                 case Keys.D3:case Keys.NumPad3:if(InField)Action("use-feed");break;
                 case Keys.W:if(InField)Action("use-water");break;

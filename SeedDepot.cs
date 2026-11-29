@@ -10,15 +10,14 @@ namespace MountainTide
 {
     internal sealed partial class Game
     {
-        static readonly PointF SeedDepotDock=new PointF(970,548);
-        static readonly PointF SeedDepotDoor=new PointF(964,577);
-        const int DepotPageSize=4;
-        static readonly Rectangle DepotFrame = Rectangle.FromLTRB(838,469,1240,626);
-        static readonly RectangleF DepotLabel = new RectangleF(864,574,80,28);
-        static readonly RectangleF DepotBody = new RectangleF(841,475,146,96);
-        static readonly Rectangle JawBounds = Rectangle.FromLTRB(938,525,970,542);
-        Bitmap depotArt, depotCradle, depotAssembly, depotFrontJaw;
-        int depotAssemblyCount;
+        static readonly PointF SeedDepotDoor=new PointF(977,604);
+        static readonly Rectangle DepotFrame=Rectangle.FromLTRB(820,457,1272,629);
+        static readonly RectangleF DepotCore=new RectangleF(890,469,68,94);
+        static readonly RectangleF DepotDeck=new RectangleF(825,506,198,85);
+        static readonly RectangleF DepotLabel=new RectangleF(883,594,80,29);
+        const int DepotPageSize=4, MainBays=4;
+        Bitmap depotArt, depotCradle, depotDeckArt, depotAssembly, depotDisplay;
+        int depotCapacity;
         int depotCrop, depotQuantity=1, depotPage;
         bool depotPremium;
         string depotNotice="";
@@ -38,133 +37,212 @@ namespace MountainTide
             using(Bitmap original=new Bitmap(source))
                 return original.Clone(new Rectangle(0,0,original.Width,original.Height),PixelFormat.Format32bppPArgb);
         }
+
         Bitmap DepotImage()
         {
             if(depotArt==null)depotArt=ReadDepotArt("seed-depot.png");
             return depotArt;
         }
+
         void DisposeSeedDepotArt()
         {
-            if(depotArt!=null){depotArt.Dispose();depotArt=null;}
-            if(depotCradle!=null){depotCradle.Dispose();depotCradle=null;}
-            if(depotAssembly!=null){depotAssembly.Dispose();depotAssembly=null;}
-            if(depotFrontJaw!=null){depotFrontJaw.Dispose();depotFrontJaw=null;}
+            if(depotArt!=null)depotArt.Dispose();
+            if(depotCradle!=null)depotCradle.Dispose();
+            if(depotDeckArt!=null)depotDeckArt.Dispose();
+            if(depotAssembly!=null)depotAssembly.Dispose();
+            if(depotDisplay!=null)depotDisplay.Dispose();
         }
+
+        static int InstalledBays(int owned)
+        {
+            return Math.Max(MainBays,((owned+3)/4)*4);
+        }
+
+        static RectangleF CradleBounds(int unit,PointF at)
+        {
+            float width=unit<MainBays?51:29;
+            float height=width*.56f;
+            return new RectangleF(at.X-width/2,at.Y-height*.51f,width,height);
+        }
+
+        static RectangleF ExpansionDeck(int first)
+        {
+            PointF backLeft=SeedDockPoint(first),frontRight=SeedDockPoint(first+3);
+            return RectangleF.FromLTRB(backLeft.X-17,backLeft.Y-12,frontRight.X+17,frontRight.Y+16);
+        }
+
         void DrawSeedDepot(Graphics g)
         {
             if(!InField || !state.SeedWarehouseUnlocked)return;
-            int count=state.MachineCount(FarmState.SeederDrone);
-            if(depotAssembly==null || depotAssemblyCount!=count)BuildDepotAssembly(count);
-            Sprite(g,depotAssembly,DepotFrame.X,DepotFrame.Y,DepotFrame.Width,DepotFrame.Height);
+            int owned=state.MachineCount(FarmState.SeederDrone),capacity=InstalledBays(owned);
+            if(depotAssembly==null || capacity!=depotCapacity)BuildDepotAssembly(capacity);
+            g.DrawImage(depotDisplay,DepotFrame,0,0,depotDisplay.Width,depotDisplay.Height,GraphicsUnit.Pixel);
             if(panel!="")return;
-            DrawBuildingSign(g,"种子仓",904,574,FarmSignFace);
-            HitBox(841,475,146,96,"seed-depot-field");
+
+            DrawBuildingSign(g,"种子仓",923,594,FarmSignFace);
+            HitBox(DepotCore.X,DepotCore.Y,DepotCore.Width,DepotCore.Height,"seed-depot-field");
             HitBox(DepotLabel.X,DepotLabel.Y,DepotLabel.Width,DepotLabel.Height,"seed-depot-field");
-            HitBox(943,530,48,32,"seed-depot-field");
-            int expansion=count-1,rows=(expansion+8)/9;
-            for(int row=0;row<rows;row++)
+            HitBox(DepotDeck.X,DepotDeck.Y,DepotDeck.Width,DepotDeck.Height,"seed-depot-field");
+            for(int first=MainBays;first<capacity;first+=4)
             {
-                PointF end=SeedRackPoint(Math.Min(expansion-1,row*9+8));
-                HitBox(980,end.Y-25,end.X+17-980,39,"seed-depot-field");
+                RectangleF pod=ExpansionDeck(first);
+                HitBox(pod.X-10,pod.Y-8,pod.Width+12,pod.Height+9,"seed-depot-field");
             }
-            if(rows>1)HitBox(978,540,22,SeedRackPoint((rows-1)*9).Y-530,"seed-depot-field");
+            if(capacity>MainBays)
+            {
+                RectangleF tip=ExpansionDeck(capacity-4);
+                HitBox(990,537,tip.Left+tip.Width*.5f-985,23,"seed-depot-field");
+            }
+            for(int unit=0;unit<MainBays;unit++)
+            {
+                PointF at=SeedDockPoint(unit);
+                HitBox(at.X-26,at.Y-31,52,45,"seed-depot-field");
+            }
         }
+
         bool SeedDepotContains(PointF point)
         {
             if(DepotLabel.Contains(point))return true;
-            if(depotAssembly==null || !DepotFrame.Contains((int)point.X,(int)point.Y))return false;
+            if(depotAssembly==null || point.X<DepotFrame.Left || point.X>=DepotFrame.Right ||
+               point.Y<DepotFrame.Top || point.Y>=DepotFrame.Bottom)return false;
             int x=(int)((point.X-DepotFrame.X)*2),y=(int)((point.Y-DepotFrame.Y)*2);
-            return x>=0 && y>=0 && (depotAssembly.GetPixel(x,y).A>=150 || DockedSeederContains(point));
+            return depotAssembly.GetPixel(x,y).A>=150 || DockedSeederContains(point);
         }
-        static RectangleF CradleBounds(PointF at,bool transfer)
-        {
-            float width=transfer?25:31, height=width*.55f;
-            return new RectangleF(at.X-width/2,at.Y-height*.53f,width,height);
-        }
-        void BuildDepotAssembly(int count)
+
+        // All pads stay installed and visible when their assigned aircraft are away. A rack only
+        // needs repainting on crossing a four-berth expansion boundary, never during flight.
+        void BuildDepotAssembly(int capacity)
         {
             if(depotCradle==null)depotCradle=ReadDepotArt("seed-cradle.png");
-            if(depotFrontJaw==null)BuildDepotJaw();
-            if(depotAssembly!=null)depotAssembly.Dispose();
-            depotAssembly=new Bitmap(DepotFrame.Width*2,DepotFrame.Height*2,PixelFormat.Format32bppPArgb);
-            depotAssemblyCount=count;
-            using(Graphics g=Graphics.FromImage(depotAssembly))
+            if(depotDeckArt==null)depotDeckArt=ReadDepotArt("seed-bay-deck.png");
+            Bitmap assembly=new Bitmap(DepotFrame.Width*2,DepotFrame.Height*2,PixelFormat.Format32bppPArgb);
+            using(Graphics g=Graphics.FromImage(assembly))
             {
                 g.ScaleTransform(2,2);
                 g.TranslateTransform(-DepotFrame.X,-DepotFrame.Y);
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-                g.FillEllipse(B(Color.FromArgb(50,51,52,29)),842,548,148,23);
-                int expansion=count-1,rows=(expansion+8)/9;
-                if(rows>1)DepotRail(g,978,539,22,SeedRackPoint((rows-1)*9).Y-527);
-                for(int row=0;row<rows;row++)
-                {
-                    PointF first=SeedRackPoint(row*9);
-                    PointF end=SeedRackPoint(Math.Min(expansion-1,row*9+8));
-                    float x=row==0?910:980;
-                    // The deeper bed overlaps the following row; the whole rack shares one chassis.
-                    DepotRail(g,x,first.Y-9,end.X+16-x,row==rows-1?20:25);
-                    for(float panelX=Math.Max(954,x+4);panelX<end.X-6;panelX+=26)
-                    {
-                        g.FillRectangle(B(Col("576e30")),panelX,first.Y+5,8,1.6f);
-                        g.FillRectangle(B(Col("e2be6e")),panelX+8,first.Y+5,2,1.6f);
-                    }
-                }
-                // The main machine docks inside the open gripper above the independent loading outlet.
-                g.FillEllipse(B(Col("84642d")),945,516,23,21);
-                g.FillEllipse(B(Col("302e20")),947,518,18,16);
-                g.FillEllipse(B(Col("85d4ac")),956,522,4,2);
-                g.DrawImage(DepotImage(),DepotBody);
-                g.DrawImage(depotCradle,CradleBounds(SeedDepotDock,true));
-                for(int i=1;i<count;i++)g.DrawImage(depotCradle,CradleBounds(SeedDockPoint(i),false));
+                if(capacity>MainBays)DrawDepotManifold(g,capacity);
+                DrawMainDepot(g);
+                for(int first=MainBays;first<capacity;first+=4)DrawExpansionDepot(g,first);
             }
-        }
-        void BuildDepotJaw()
-        {
-            // The nearer jaw is cut from the same painted body and can pass in front of the airframe.
-            depotFrontJaw=new Bitmap(JawBounds.Width*2,JawBounds.Height*2,PixelFormat.Format32bppPArgb);
-            using(Graphics g=Graphics.FromImage(depotFrontJaw))
-            using(GraphicsPath edge=new GraphicsPath())
+            // Retain the fine alpha for hit testing, and resample the static colour surface only once.
+            Bitmap display=new Bitmap(DepotFrame.Width,DepotFrame.Height,PixelFormat.Format32bppPArgb);
+            using(Graphics g=Graphics.FromImage(display))
             {
-                g.ScaleTransform(2,2); g.TranslateTransform(-JawBounds.X,-JawBounds.Y);
+                g.CompositingMode=CompositingMode.SourceCopy;
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-                edge.AddPolygon(new[]{new PointF(940,527),new PointF(944,526),new PointF(949,531),
-                    new PointF(954,531),new PointF(959,528),new PointF(965,527),new PointF(968,528),
-                    new PointF(966,533),new PointF(963,537),new PointF(956,539),new PointF(949,539),
-                    new PointF(943,536),new PointF(940,533)});
-                g.SetClip(edge);
-                g.DrawImage(DepotImage(),DepotBody);
+                g.PixelOffsetMode=PixelOffsetMode.Half;
+                g.DrawImage(assembly,new Rectangle(0,0,display.Width,display.Height),
+                    0,0,assembly.Width,assembly.Height,GraphicsUnit.Pixel);
             }
+            if(depotAssembly!=null)depotAssembly.Dispose();
+            if(depotDisplay!=null)depotDisplay.Dispose();
+            depotAssembly=assembly;
+            depotDisplay=display;
+            depotCapacity=capacity;
         }
-        void DepotRail(Graphics g,float x,float y,float width,float height)
+
+        void DrawMainDepot(Graphics g)
         {
-            // A bevelled common housing joins every socket back to the hopper's brass outlet.
-            Plate(g,x+1,y+3,width,height,Color.FromArgb(75,46,50,26),Color.FromArgb(56,46,50,26),3);
-            Plate(g,x,y,width,height,Col("56452b"),Col("493722"),3);
-            Plate(g,x+.8f,y,width-1.6f,height-3,Col("748b32"),Col("b8a048"),2.7f);
-            g.FillRectangle(B(Col("bbc56a")),x+3,y+1,width-6,1.3f);
-            g.FillRectangle(B(Col("efb752")),x+3,y+height-3,width-6,1.2f);
-        }
-        void DrawCradleLip(Graphics g,PointF at,bool transfer,bool main,float contact)
-        {
-            if(main)
+            g.FillEllipse(B(Color.FromArgb(63,56,54,30)),830,559,187,33);
+            g.DrawImage(depotDeckArt,DepotDeck);
+            PointF hub=new PointF(925,542);
+            for(int unit=0;unit<MainBays;unit++)
             {
-                Sprite(g,depotFrontJaw,JawBounds.X,JawBounds.Y,JawBounds.Width,JawBounds.Height);
-                return;
+                PointF at=SeedDockPoint(unit);
+                float side=at.X<hub.X?-1:1;
+                PointF elbow=new PointF((at.X+hub.X)/2+side*5,at.Y-5);
+                DrawDepotPipe(g,hub,elbow,new PointF(at.X,at.Y+1),5);
             }
-            RectangleF slot=CradleBounds(at,transfer);
-            const float front=.59f;
-            RectangleF visible=new RectangleF(slot.X,slot.Y+slot.Height*front,slot.Width,slot.Height*(1-front));
-            RectangleF original=new RectangleF(0,depotCradle.Height*front,depotCradle.Width,depotCradle.Height*(1-front));
-            g.DrawImage(depotCradle,visible,original,GraphicsUnit.Pixel);
-            // The two spring contacts settle inward around the nose as its nozzle seats.
-            float reach=slot.Width*(.31f-.12f*contact),y=at.Y-.5f;
+            DrawEmptyBay(g,2); DrawEmptyBay(g,3);
+            g.DrawImage(DepotImage(),DepotCore);
+            DrawEmptyBay(g,0); DrawEmptyBay(g,1);
+        }
+
+        void DrawExpansionDepot(Graphics g,int first)
+        {
+            RectangleF pad=ExpansionDeck(first);
+            g.FillEllipse(B(Color.FromArgb(48,49,48,24)),pad.X+1,pad.Y+pad.Height*.55f,pad.Width,pad.Height*.55f);
+            g.DrawImage(depotDeckArt,pad);
+            // A four-way distribution block feeds this deck's own pair of port banks.
+            float cx=pad.X+pad.Width*.5f,cy=pad.Y+pad.Height*.48f;
+            g.FillEllipse(B(Col("71572f")),cx-4,cy-4,8,8);
+            g.FillEllipse(B(Col("dfb75e")),cx-3,cy-3.5f,6,6);
+            g.FillEllipse(B(Col("77c6ab")),cx-1.4f,cy-2.1f,2.8f,2.8f);
+            for(int unit=first;unit<first+4;unit++)DrawEmptyBay(g,unit);
+        }
+
+        void DrawDepotManifold(Graphics g,int capacity)
+        {
+            // The exposed supply trunk runs in the aisle between the paired four-port modules.
+            RectangleF last=ExpansionDeck(capacity-4);
+            float end=last.X+last.Width*.5f;
+            DrawDepotPipe(g,new PointF(986,549),new PointF(1002,549),new PointF(end+3,549),7);
+            for(int first=MainBays;first<capacity;first+=8)
+            {
+                RectangleF back=ExpansionDeck(first);
+                float cx=back.X+back.Width*.5f;
+                PointF joint=new PointF(cx,549);
+                DrawDepotPipe(g,joint,new PointF(cx,back.Bottom),new PointF(cx,back.Bottom-6),5);
+                if(first+4<capacity)
+                {
+                    RectangleF front=ExpansionDeck(first+4);
+                    DrawDepotPipe(g,joint,new PointF(cx,front.Top),new PointF(cx,front.Top+6),5);
+                }
+                g.FillEllipse(B(Col("72572d")),cx-5,544,10,10);
+                g.FillEllipse(B(Col("e8bc68")),cx-4,545,8,7);
+                g.FillEllipse(B(Col("629b79")),cx-2,546.5f,4,3.5f);
+            }
+        }
+
+        void DrawDepotPipe(Graphics g,PointF source,PointF middle,PointF end,float width)
+        {
+            using(GraphicsPath line=new GraphicsPath())
+            using(Pen edge=new Pen(Col("60482d"),width+2))
+            using(Pen brass=new Pen(Col("d7a74e"),width))
+            using(Pen enamel=new Pen(Col("739451"),width*.49f))
+            {
+                line.AddBezier(source,new PointF(middle.X,source.Y),new PointF(middle.X,middle.Y),end);
+                edge.StartCap=edge.EndCap=LineCap.Round;
+                brass.StartCap=brass.EndCap=LineCap.Round;
+                g.DrawPath(edge,line);g.DrawPath(brass,line);g.DrawPath(enamel,line);
+            }
+        }
+
+        void DrawEmptyBay(Graphics g,int unit)
+        {
+            PointF at=SeedDockPoint(unit);
+            RectangleF socket=CradleBounds(unit,at);
+            g.DrawImage(depotCradle,socket);
+            if(unit<MainBays)DrawBayNumber(g,unit,socket);
+        }
+
+        void DrawBayNumber(Graphics g,int unit,RectangleF socket)
+        {
+            float x=socket.X+socket.Width*.50f-6, y=socket.Bottom-8.5f;
+            using(GraphicsPath tag=Round(x,y,12,8.6f,2))
+            {
+                g.FillPath(B(Col("56653d")),tag);
+            }
+            TextAt(g,(unit+1).ToString(),8,cream,x,y-1,12,10,true,true);
+        }
+
+        void DrawCradleLip(Graphics g,int unit,PointF at,float contact)
+        {
+            RectangleF slot=CradleBounds(unit,at);
+            const float front=.58f;
+            RectangleF lip=new RectangleF(slot.X,slot.Y+slot.Height*front,slot.Width,slot.Height*(1-front));
+            RectangleF material=new RectangleF(0,depotCradle.Height*front,depotCradle.Width,depotCradle.Height*(1-front));
+            g.DrawImage(depotCradle,lip,material,GraphicsUnit.Pixel);
+            float reach=slot.Width*(.30f-.12f*contact),y=at.Y-.5f;
             for(int side=-1;side<=1;side+=2)
             {
                 float x=at.X+side*reach;
-                g.FillEllipse(B(Col("704c25")),x-2.2f,y,4.4f,3);
-                g.FillEllipse(B(Col("fcc868")),x-1.6f,y-.4f,3.2f,1.8f);
+                g.FillEllipse(B(Col("78532b")),x-2.2f,y,4.4f,3);
+                g.FillEllipse(B(Col("f8ce79")),x-1.6f,y-.5f,3.2f,1.8f);
             }
+            if(unit<MainBays)DrawBayNumber(g,unit,slot);
         }
 
         int DepotBackpack(int id){return depotPremium?state.PremiumSeeds[id]:state.Seeds[id];}
@@ -215,7 +293,7 @@ namespace MountainTide
             Plate(g,228,87,60,56,Col("f5e6c3"),Col("cfbb8e"),9);
             FitSprite(g,DepotImage(),232,90,52,48);
             TextAt(g,"田边种子仓",27,cream,301,81,345,43,true);
-            TextAt(g,"种子按投放顺序出仓，每块空田用一袋。",14,Col("e1e7ce"),303,122,440,24);
+            TextAt(g,"多架轮流领种，按投仓顺序逐袋播下。",14,Col("e1e7ce"),303,122,440,24);
             ModalButton(g,830,97,153,state.AutoSowEnabled?"自动播种  开":"自动播种  暂停","depot-toggle",true,false);
             ModalButton(g,1006,97,40,"×","close",true,false);
             Plate(g,226,172,375,422,Col("f4ebd2"),Col("cfc19d"),10);

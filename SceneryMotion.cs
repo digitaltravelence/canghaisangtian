@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace MountainTide
 {
@@ -45,7 +46,9 @@ namespace MountainTide
         readonly Bitmap map;
         readonly int width,height,columns;
         readonly int[] original,pixels;
-        readonly Node[] nodes;
+        Node[] nodes, workNodes;
+        readonly WaitCallback renderWork;
+        int workState; // 0 idle, 1 rendering, 2 ready to publish
         readonly int[] movingNodes;
         readonly Cell[] cells;
         readonly Wave[] clocks=new Wave[11];
@@ -96,6 +99,8 @@ namespace MountainTide
                 if(cell.Warp||cell.Shade)visible.Add(cell);
             }
             cells=visible.ToArray();
+            workNodes=(Node[])nodes.Clone();
+            renderWork=RenderNextFrame;
         }
 
         static void AddMaterial(ref Cell cell,Material kind)
@@ -136,7 +141,7 @@ namespace MountainTide
                     SinB=(float)Math.Sin(b),CosB=(float)Math.Cos(b)};
             }
             foreach(int i in movingNodes){
-                Node n=nodes[i];Wave w=clocks[(int)n.Kind];
+                Node n=workNodes[i];Wave w=clocks[(int)n.Kind];
                 float a=w.SinA*n.CosA+w.CosA*n.SinA;
                 float b=w.SinB*n.CosB+w.CosB*n.SinB;
                 float x=0,y=0,light=0;
@@ -152,7 +157,7 @@ namespace MountainTide
                     case Material.Boat: x=1.35f*b;y=3.1f*a+1.65f*n.Depth*b;break;
                     case Material.Falls: x=.6f*b;y=2.8f*a+1.1f*b;break;
                 }
-                nodes[i].X=(int)(x*Unit);nodes[i].Y=(int)(y*Unit);nodes[i].Light=(int)(light*Unit);
+                workNodes[i].X=(int)(x*Unit);workNodes[i].Y=(int)(y*Unit);workNodes[i].Light=(int)(light*Unit);
             }
         }
 
@@ -173,7 +178,7 @@ namespace MountainTide
         void RenderCell(Cell cell)
         {
             int i=cell.Node;
-            Node a=nodes[i],b=nodes[i+1],c=nodes[i+columns],d=nodes[i+columns+1];
+            Node a=workNodes[i],b=workNodes[i+1],c=workNodes[i+columns],d=workNodes[i+columns+1];
             for(int row=0;row<Step;row++){
                 int lx=a.X+(c.X-a.X)*row/Step,rx=b.X+(d.X-b.X)*row/Step;
                 int ly=a.Y+(c.Y-a.Y)*row/Step,ry=b.Y+(d.Y-b.Y)*row/Step;
@@ -197,16 +202,29 @@ namespace MountainTide
                 }
             }
         }
+        void RenderNextFrame(object unused)
+        {
+            MoveNodes(lastFrame);
+            foreach(Cell cell in cells)RenderCell(cell);
+            Volatile.Write(ref workState,2);
+        }
         internal void Update(double time)
         {
+            int state=Volatile.Read(ref workState);
+            if(state==1)return;
+            if(state==2){
+                if(time>=lastFrame && time-lastFrame<.25){
+                    BitmapData bits=map.LockBits(new Rectangle(0,0,width,height),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
+                    try { Marshal.Copy(pixels,0,bits.Scan0,pixels.Length); }
+                    finally { map.UnlockBits(bits); }
+                    Node[] previous=nodes;nodes=workNodes;workNodes=previous;
+                }
+                Volatile.Write(ref workState,0);
+            }
             if(time>=lastFrame&&time-lastFrame<1.0/30)return;
-            MoveNodes(time);
-            foreach(Cell cell in cells)RenderCell(cell);
-            Rectangle all=new Rectangle(0,0,width,height);
-            BitmapData bits=map.LockBits(all,ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
-            try { Marshal.Copy(pixels,0,bits.Scan0,pixels.Length); }
-            finally { map.UnlockBits(bits); }
             lastFrame=time;
+            Volatile.Write(ref workState,1);
+            ThreadPool.QueueUserWorkItem(renderWork);
         }
         // RenderCell samples source = screen + displacement. Invert that map for the
         // butterfly's feet so they stay on the same painted petal when it sways.

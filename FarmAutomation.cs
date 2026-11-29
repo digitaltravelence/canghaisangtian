@@ -18,8 +18,11 @@ namespace MountainTide
         public int CropId, Quantity;
         public bool Premium;
 
+        internal WarehouseLot Slice(long first,int count){
+            return new WarehouseLot{BatchOrder=BatchOrder,FirstOrder=first,CropId=CropId,Premium=Premium,Quantity=count};
+        }
         internal WarehouseLot TakeFirst(int n){
-            var head=new WarehouseLot{BatchOrder=BatchOrder,FirstOrder=FirstOrder,CropId=CropId,Premium=Premium,Quantity=n};
+            var head=Slice(FirstOrder,n);
             FirstOrder+=n;
             Quantity-=n;
             return head;
@@ -77,7 +80,10 @@ namespace MountainTide
         public int MachineCount(int id){return id>=0&&id<MachineCounts.Length?MachineCounts[id]:0;}
         public int MachinePrice(int id){return Costs[id]*(MachineCount(id)+1);}
         public string MachineUnlockHint(int id){
-            if(MachineCount(id)>0)return "";
+            int owned=MachineCount(id);
+            if(id==SeederDrone&&owned>=4&&owned<MachinePurchaseLimits[SeederDrone]&&OpenCount<SeederExpansionPlots)
+                return "开垦 "+SeederExpansionPlots+" 块田后可增购（当前 "+OpenCount+" 块）";
+            if(owned>0)return "";
             if(id==Scarecrow&&!HasChasedBird)return "先在田里手动赶走一次飞鸟";
             if(id==PestMachine&&!HasClearedPests)return "先在田里手动清除一次虫害";
             if(id==Cultivator&&HarvestCount<5)return "累计采收五茬后可购买";
@@ -87,23 +93,25 @@ namespace MountainTide
             return "";
         }
         public bool CanEquip(int id){
-            return id>=0&&id<Machines.Length&&MachineCount(id)<MaxDrones&&
+            return id>=0&&id<Machines.Length&&MachineCount(id)<MachinePurchaseLimits[id]&&
                 MachineUnlockHint(id)==""&&StarCredits>=MachinePrice(id);
         }
         public bool Equip(int id){
-            if(!CanEquip(id))return false;
-            StarCredits-=MachinePrice(id);
-            MachineCounts[id]++;
-            if(id==Cultivator){
-                Array.Resize(ref CultivationBatches,MachineCounts[id]);
-                CultivationBatches[MachineCounts[id]-1]=new SeedBatch();
+            lock(tradeLock){
+                if(!CanEquip(id))return false;
+                StarCredits-=MachinePrice(id);
+                MachineCounts[id]++;
+                if(id==Cultivator){
+                    Array.Resize(ref CultivationBatches,MachineCounts[id]);
+                    CultivationBatches[MachineCounts[id]-1]=new SeedBatch();
+                }
+                if(id==SeederDrone){
+                    Array.Resize(ref SeederFlights,MachineCounts[id]);
+                    SeederFlights[MachineCounts[id]-1]=new SeedFlight();
+                    if(MachineCounts[id]==1)AutoSowEnabled=true;
+                }
+                return true;
             }
-            if(id==SeederDrone){
-                Array.Resize(ref SeederFlights,MachineCounts[id]);
-                SeederFlights[MachineCounts[id]-1]=new SeedFlight();
-                if(MachineCounts[id]==1)AutoSowEnabled=true;
-            }
-            return true;
         }
 
         public static int CultivationSeconds(int quantity){return 30+3*quantity;}
@@ -126,13 +134,10 @@ namespace MountainTide
             return count;
         }
         public bool CanAutoFeed(int i,long now){
-            return MachineCount(FertilizerDrone)>0&&Fertilizer>0&&i>=0&&i<Plots.Length&&
-                Plots[i].CropId>=0&&!Plots[i].AutoFed&&Left(i,now)>0;
+            return MachineCount(FertilizerDrone)>0&&CanFeed(i,now);
         }
         public bool AutoFeed(int i,long now){
-            if(!CanAutoFeed(i,now)||!Feed(i,now))return false;
-            Plots[i].AutoFed=true;
-            return true;
+            return TryFeed(i,now,true);
         }
         public bool DepositSeeds(int crop,bool premium,int quantity){
             lock(tradeLock){
@@ -149,6 +154,61 @@ namespace MountainTide
         }
         public SeedFlight GetSeederFlight(int number){
             return number>=0&&number<SeederFlights.Length?SeederFlights[number]:null;
+        }
+        int WarehouseIndex(long order){
+            int lo=0,hi=SeedWarehouse.Count-1;
+            while(lo<=hi){
+                int mid=lo+(hi-lo)/2;
+                WarehouseLot lot=SeedWarehouse[mid];
+                if(order<lot.FirstOrder)hi=mid-1;
+                else if(order-lot.FirstOrder>=lot.Quantity)lo=mid+1;
+                else return mid;
+            }
+            return -1;
+        }
+        internal WarehouseLot WarehouseBag(long order){
+            int at=WarehouseIndex(order);
+            return at<0?null:SeedWarehouse[at];
+        }
+        // A loading animation reserves serials. Custody changes together at its final frame.
+        internal bool LoadSeedOrders(int number,List<long> orders){
+            lock(tradeLock){
+                SeedFlight flight=GetSeederFlight(number);
+                if(!AutoSowEnabled||flight==null||flight.Returning||flight.Cargo.Count!=0||orders==null||orders.Count==0)return false;
+                long previous=LastSownOrder;
+                foreach(long order in orders){
+                    if(order<=previous||WarehouseIndex(order)<0)return false;
+                    previous=order;
+                }
+                foreach(long order in orders){
+                    int at=WarehouseIndex(order);
+                    WarehouseLot lot=SeedWarehouse[at];
+                    int before=(int)(order-lot.FirstOrder),after=lot.Quantity-before-1;
+                    WarehouseLot bag=lot.Slice(order,1);
+                    if(before==0){
+                        if(after==0)SeedWarehouse.RemoveAt(at);
+                        else {lot.FirstOrder++;lot.Quantity=after;}
+                    }else{
+                        lot.Quantity=before;
+                        if(after>0)SeedWarehouse.Insert(at+1,lot.Slice(order+1,after));
+                    }
+                    int last=flight.Cargo.Count-1;
+                    if(last>=0&&Joinable(flight.Cargo[last],bag))flight.Cargo[last].Quantity++;
+                    else flight.Cargo.Add(bag);
+                }
+                return true;
+            }
+        }
+        internal int WarehouseSeedsForBeds(int emptyBeds){
+            // The next N unsown orders have N destinations. Returned lots keep their
+            // original place, even if later bags are already on board another aircraft.
+            int available=0;
+            foreach(WarehouseLot lot in SeedWarehouse){
+                long earlier=lot.FirstOrder-LastSownOrder-1;
+                if(earlier>=emptyBeds)break;
+                available+=(int)Math.Min(lot.Quantity,emptyBeds-earlier);
+            }
+            return available;
         }
         public int LoadSeeder(int number,int maxQuantity){
             lock(tradeLock){

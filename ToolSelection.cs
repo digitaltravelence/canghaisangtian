@@ -92,7 +92,7 @@ namespace MountainTide
                 if(GetPointerType((uint)(m.WParam.ToInt64()&0xffff),out kind)&&kind==2){
                     long packed=m.LParam.ToInt64();
                     Point pt=PointToClient(new Point((short)(packed&0xffff),(short)((packed>>16)&0xffff)));
-                    touchPoint=new PointF((pt.X-offsetX)/scale,(pt.Y-offsetY)/scale);
+                    touchPoint=WorldPoint(pt.X,pt.Y);
                     touching=m.Msg!=0x0247;
                     touchUntil=T+.85;
                 }
@@ -102,7 +102,7 @@ namespace MountainTide
         }
         void DrawTouchTool(Graphics g)
         {
-            if(CareInputLocked||!InField||drawer!=""||panel!=""||(!touching&&T>touchUntil))return;
+            if(CareInputLocked||!InField||drawer!=""||panel!=""||!InsideWorld(touchPoint)||(!touching&&T>touchUntil))return;
             Image img=heldCrop!=""&&hover==heldCrop?pluck.Artwork:SelectedToolImage();
             if(img!=null)FitSprite(g,img,Math.Min(W-46,Math.Max(0,touchPoint.X+11)),Math.Max(0,touchPoint.Y-48),42,42);
         }

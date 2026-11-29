@@ -6,6 +6,7 @@ namespace MountainTide
     internal sealed partial class Game
     {
         string drawer="";
+        const string AlreadyFertilized="这茬作物已施肥。";
         int clearCrop=-1;
         long clearPlanted;
 
@@ -69,8 +70,11 @@ namespace MountainTide
         bool DrawerAction(string a){
             switch(a){
                 case "drawer-bg":return true;
+                case "feed-status":
+                    if(drawer=="tools"&&activePlot>=0&&state.Plots[activePlot].Fertilized)Tell(AlreadyFertilized);
+                    return true;
                 case "fold":CloseDrawer();return true;
-                case "hand":case "feedtool":case "tools":OpenDrawer("tools",activePlot);return true;
+                case "feedtool":case "tools":OpenDrawer("tools",activePlot);return true;
                 case "seed-grade":browsePremium=!browsePremium;return true;
                 case "seeds":OpenDrawer("seeds",activePlot);return true;
                 case "bag":case "stock":OpenDrawer("stock",activePlot);return true;
@@ -90,6 +94,7 @@ namespace MountainTide
                 int i=int.Parse(a.Substring(4));Plot p=state.Plots[i];
                 if(p.CareExecuting){Tell("无人机正在照料这块田，完成后就能操作。");return true;}
                 if(Ripe(a)){msgEnd=0;WorkAt(i,"harvest");return true;}
+                if(drawer==""&&tool=="feed"&&p.Fertilized){Tell(AlreadyFertilized);return true;}
                 if(TryHandleCarePlot(i))return true;
                 if(drawer==""&&tool=="shovel"){UseShovel(i);return true;}
                 if(drawer==""&&tool=="seed"){
@@ -101,9 +106,8 @@ namespace MountainTide
                     return true;
                 }
                 if(drawer==""&&tool=="feed"){
-                    if(state.Fertilizer<1)Tell("化肥用完了，可以到种子铺补货。");
-                    else if(p.CropId<0||state.Left(i,state.Now)==0)Tell("请点一株正在生长的作物施肥。");
-                    else WorkAt(i,"feed");
+                    if(state.CanFeed(i,state.Now))WorkAt(i,"feed");
+                    else Tell(state.Fertilizer<1?"化肥用完了，可以到种子铺补货。":"请点一株正在生长的作物施肥。");
                     return true;
                 }
                 if(drawer==""&&tool=="water"){
@@ -113,20 +117,15 @@ namespace MountainTide
                 }
                 SelectCell(i);PointF b=Bed(i);WalkTo(new PointF(b.X+(player.X<b.X?-52:52),b.Y+16),"");return true;
             }
-            if(!a.StartsWith("use-"))return false;
+            if(a!="use-shovel"&&a!="use-water"&&a!="use-feed"&&!a.StartsWith("use-seed"))return false;
             if(!InField)return true;
             string work=a.Substring(4);
-            if(work=="hand")work="harvest";
             if(work.StartsWith("seed")){
                 selectedSeed=int.Parse(work.Substring(4));selectedPremium=browsePremium;if(SelectedSeedCount==0)return true;
                 work="seed";
             }
-            if(work=="water"||work=="feed"||work=="shovel"||work=="seed"||activePlot<0){
-                EquipTool(work);
-                Tell(work=="shovel"?"点草地开垦，点作物可铲除。":work=="seed"?"点空田或按住拖动播种。":work=="feed"?"点生长中的作物施肥。":work=="water"?"点出现水滴的作物浇水。":"点击成熟作物采收。");
-                return true;
-            }
-            WorkAt(activePlot,work);
+            EquipTool(work);
+            Tell(work=="shovel"?"点草地开垦，点作物可铲除。":work=="seed"?"点空田或按住拖动播种。":work=="feed"?"点生长中的作物施肥，每茬一次。":"点出现水滴的作物浇水。");
             return true;
         }
 
@@ -136,7 +135,7 @@ namespace MountainTide
             if(heldCrop!=""&&heldCrop==hover)hint="松开采摘 · 移开鼠标可取消";
             else if(tool!="hand"&&tool!="harvest"&&Ripe(hover))hint="作物已成熟 · 点击采收";
             else if(T<msgEnd)hint=message;
-            else if(Sea)hint="左侧码头卖粮换星元 · 右侧工坊添置设备";
+            else if(Sea)hint="左边收购 · 右边工坊 · 右下小船可钓鱼";
             else if(scene==Scene.House)hint="点床休息 · 点红门回到农场";
             else if(tool=="shovel"){
                 int opened=state.OpenCount;
@@ -145,7 +144,7 @@ namespace MountainTide
                 hint="铲子 · "+land+" · 右键放下";
             }
             else if(tool=="seed")hint=(selectedPremium?"优质":"")+Crop.All[selectedSeed].Name+"种子 × "+SelectedSeedCount+" · 点击或按住划过空田播种 · 右键放下";
-            else if(tool=="feed")hint="已选化肥 · 点生长中的作物施肥";
+            else if(tool=="feed")hint=hover.StartsWith("plot")&&state.Plots[int.Parse(hover.Substring(4))].Fertilized?AlreadyFertilized:"化肥 · 每茬可施一次";
             else if(tool=="water")hint="水壶 · 点出现水滴的作物 · 右键放下";
             else if(state.OpenCount==0)hint="拿起铲子，点击草地 · 前 "+FarmState.FreePlotCount+" 块免费开垦";
             else if(hover.StartsWith("plot")){
@@ -185,11 +184,13 @@ namespace MountainTide
                 TextAt(g,label,16,Col("513e2c"),x+38,top-3,61,31,true);
                 HitBox(x,top-4,101,35,tab);x+=105;
             }
+            DrawCatchBagTab(g,x,top);
             TextAt(g,InField?"已开垦   "+state.OpenCount+" / "+FarmState.CellCount+" 块":"随身背包",15,Col("382d21"),824,top-1,280,28,true);
             TrayButton(g,1140,top,100,25,"收起  ▾","fold");
             Plot cell=activePlot<0?null:state.Plots[activePlot];
             string title=Sea?"海上行囊":cell==null?"随身行囊":!cell.Opened?"未开垦草地":cell.CropId<0?"空田":(cell.Premium?"优质":"")+Crop.All[cell.CropId].Name;
             string sub=cell==null?"选择下列物品":!cell.Opened?(state.NextPlotCost==0?"免费开垦":"开垦需 "+state.NextPlotCost+" 现钱"):cell.CropId<0?"已开垦 · 可以播种":state.Left(activePlot,state.Now)==0?"已成熟 · 可以采收":"生长中 · 剩 "+state.Left(activePlot,state.Now)+" 秒";
+            if(cell!=null&&cell.Fertilized&&!IsMature(activePlot))sub="已施肥 · 剩 "+state.Left(activePlot,state.Now)+" 秒";
             Sprite(g,art.FarmerFrames[0,0],49,top+39,50,77);
             TextAt(g,title,19,ink,110,top+45,160,30,true);TextAt(g,sub,13,Col("796748"),110,top+80,154,27);
             using(Pen sep=new Pen(Col("d5bd8d")))g.DrawLine(sep,270,top+44,270,top+115);
@@ -212,11 +213,13 @@ namespace MountainTide
                 bool wild=cell!=null&&!cell.Opened,planted=cell!=null&&cell.CropId>=0;
                 bool ripe=planted&&state.Left(activePlot,state.Now)==0;
                 Card(g,294,art.Spade,"铲子","","use-shovel",true);
-                Card(g,426,art.Tools[0],cell!=null&&cell.CropId==0?"收割":"采收","","use-hand",cell==null||ripe);
-                Card(g,558,art.Tools[2],"化肥",state.Fertilizer.ToString(),"use-feed",state.Fertilizer>0&&(cell==null||planted&&!ripe));
-                Card(g,690,art.WateringCan,"浇水","","use-water",cell==null||state.CanWater(activePlot,state.Now));
+                bool fed=planted&&cell.Fertilized&&!ripe;
+                bool canFeed=cell==null?state.Fertilizer>0:state.CanFeed(activePlot,state.Now);
+                Card(g,426,art.Tools[2],fed?"化肥 · 已施肥":"化肥",state.Fertilizer.ToString(),"use-feed",canFeed,fed?"feed-status":"drawer-bg");
+                Card(g,558,art.WateringCan,"浇水","","use-water",cell==null||state.CanWater(activePlot,state.Now));
                 detail=wild?"选择开垦位置":"田间农具";
-                guide="拿起铲子，再点要开垦或铲苗的地块。";
+                guide="铲子可开田或铲苗。成熟作物直接点击采收。";
+                if(fed&&T<msgEnd&&message==AlreadyFertilized)guide=message;
             }else if(drawer=="seeds"){
                 for(int slot=0;slot<FarmState.CropOrder.Length;slot++){
                     int i=FarmState.CropOrder[slot];
@@ -235,7 +238,7 @@ namespace MountainTide
                 DrawEquipmentStrip(g,top);
                 return;
             }
-            int detailX=drawer=="seeds"||drawer=="stock"?923:828;
+            int detailX=drawer=="tools"?690:923;
             TextAt(g,detail,17,ink,detailX,top+44,1205-detailX,30,true);
             TextAt(g,guide,14,Col("746044"),detailX,top+78,1205-detailX,29);
         }
@@ -244,7 +247,7 @@ namespace MountainTide
             Plate(g,x,y,w,h,fill,Col("87653d"),6);
             TextAt(g,label,14,enabled?ink:Col("777765"),x,y,w,h,true,true);HitBox(x,y,w,h,enabled?action:"drawer-bg");
         }
-        void Card(Graphics g,int x,Image img,string label,string count,string action,bool enabled){
+        void Card(Graphics g,int x,Image img,string label,string count,string action,bool enabled,string disabledAction="drawer-bg"){
             int y=605;Color edge=enabled&&hover==action&&action!="drawer-bg"?Col("a96b18"):Col("c39e5c");
             Plate(g,x+2,y+2,113,61,Col("e0cda3"),Col("e0cda3"),8);
             Plate(g,x,y,113,61,enabled?Col("fff9e9"):Col("eee7d6"),edge,8);
@@ -254,7 +257,7 @@ namespace MountainTide
             if(count!=""){int ww=count.Length>2?52:28;Plate(g,x+111-ww,y+39,ww,20,enabled?Col("805432"):Col("817968"),Col("e7c681"),6);
                 TextAt(g,count,12,cream,x+111-ww,y+39,ww,20,true,true);}
             TextAt(g,label,14,enabled?ink:Col("827b6c"),x-5,y+62,123,23,true,true);
-            HitBox(x,y,113,87,enabled?action:"drawer-bg");
+            HitBox(x,y,113,87,enabled?action:disabledAction);
         }
     }
 }

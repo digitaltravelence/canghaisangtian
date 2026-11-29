@@ -19,7 +19,11 @@ $images = [ordered]@{
     'garden-crops.png' = '美术/经营/时令作物.png'
     'seed-depot.png' = '美术/经营/田边种仓.png'
     'seed-cradle.png' = '美术/经营/播种机扣座.png'
+    'seed-bay-deck.png' = '美术/经营/种仓联座.png'
     'field-fleet.png' = '美术/经营/田间机队.png'
+    'fishing-bay.jpg' = '美术/钓鱼/潮汐海湾.jpg'
+    'fishing-skiff.png' = '美术/钓鱼/垂钓小艇.png'
+    'fishing-catches.png' = '美术/钓鱼/钓获图鉴.png'
     'farm-motion.png' = '美术/场景动效/农场动效.png'
     'house-motion.png' = '美术/场景动效/山景农舍动效.png'
     'harbor-motion.png' = '美术/场景动效/避难所动效.png'
@@ -58,12 +62,13 @@ try {
         }
         $resourceArgs += "/resource:$asset,$name"
     }
-    foreach ($name in 'pasture','till','sow','water','pick','reap','fertilize') {
+    foreach ($name in 'pasture','till','sow','water','pick','reap','fertilize','float-splash','bite') {
         $resourceArgs += "/resource:音频/$name.wav,audio.$name.wav"
     }
     $sources = @('Program.cs','FarmState.cs','Game.cs','Breeze.cs','SceneryMotion.cs','FarmEntrances.cs',
-                 'GameArt.cs','HarvestPointer.cs','Interface.cs','FieldDrawer.cs','FarmAudio.cs',
-                 'AudioPreferences.cs','SoundSettings.cs','FieldCare.cs','CareAnimation.cs','HarvestFleet.cs','FarmMarket.cs','EquipmentPanel.cs','ToolSelection.cs','FarmAutomation.cs','TradeCatalog.cs','TradeQuantity.cs','BuildingLabels.cs','SeedDepot.cs','SeederFlights.cs')
+                 'GameArt.cs','FrameSurface.cs','HarvestPointer.cs','Interface.cs','FieldDrawer.cs','FarmAudio.cs',
+                 'AudioPreferences.cs','SoundSettings.cs','FieldCare.cs','CareAnimation.cs','HarvestFleet.cs','FarmMarket.cs','EquipmentPanel.cs','ToolSelection.cs','FarmAutomation.cs','TradeCatalog.cs','TradeQuantity.cs','BuildingLabels.cs','SeedDepot.cs','SeederFlights.cs',
+                 'Fishing.cs','FishingCatch.cs','FishingBag.cs','FishingArt.cs')
     & $compiler /nologo /optimize+ /codepage:65001 /target:winexe /platform:anycpu /win32manifest:game.manifest /win32icon:watch.ico "/out:$OutputFile" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll @resourceArgs @sources
     if ($LASTEXITCODE -ne 0) { throw 'Game compilation failed.' }
 } finally {

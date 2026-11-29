@@ -222,6 +222,22 @@ def sound_effects():
     finish("fertilize",track,.093,.43)
 
 
+def fishing_sounds():
+    splash = np.zeros((round(.55 * RATE), 2))
+    for at, freq, pan in ((0, 610, -.13), (.061, 860, .12), (.134, 980, .04)):
+        t = timeline(.18)
+        phase = TAU * (freq * t - freq * .048 * (1 - np.exp(-t / .063)))
+        bubble = np.sin(phase) * (1 - np.exp(-t * 290)) * np.exp(-t * 39)
+        add(splash, bubble * release(t, .03), at, .65 if at == 0 else .28, pan)
+    save("float-splash", splash, .065, .38)
+
+    bell = np.zeros((round(.75 * RATE), 2))
+    add(bell, mallet(79, .40), 0, .54, -.06)
+    add(bell, mallet(83, .50), .17, .39, .08)
+    save("bite", bell, .074, .40)
+
+
 if __name__ == "__main__":
     story_music()
     sound_effects()
+    fishing_sounds()

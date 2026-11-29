@@ -8,7 +8,7 @@ namespace MountainTide
     internal sealed partial class Game
     {
         enum FlightPhase { Patrol, Approach, Lower, Work, Lift, Return,
-            Parked, ToDepot, Docking, Transfer, Staged, AwaitOrder, ToStand, Landing }
+            Parked, Docking, Transfer, Staged, AwaitOrder }
 
         sealed class FieldDrone
         {
@@ -22,6 +22,7 @@ namespace MountainTide
             internal double Age, SearchIn;
             internal int Plot = -1, Crop;
             internal bool SeedReturning;
+            internal List<long> LoadingSeeds;
             internal long Planted;
             internal string Result = "";
 
@@ -211,6 +212,7 @@ namespace MountainTide
             if (dt<=0) return;
             fleetTime+=dt; SyncFleet();
             int manual=ManualFieldTarget();
+            PrepareSeedTransfers(manual);
             Array.Clear(flightClaims,0,flightClaims.Length);
             foreach (FieldDrone d in fleet)
             {
@@ -307,7 +309,7 @@ namespace MountainTide
                 bob*=lift;
                 PointF socket=PointF.Empty; bool atHatch=false;
                 float contact=seeder?SeedDockContact(d,out socket,out atHatch):0;
-                bool mainSocket=seeder && d.Number==0 && !atHatch;
+                bool mainSocket=seeder && d.Number<MainBays;
                 float x=d.Ground.X,y=d.Ground.Y-d.Height+bob+SeedSeatOffset(mainSocket,contact);
                 Bitmap icon=art.MachineIcon(d.Model);
                 float h=d.Width*icon.Height/icon.Width;
@@ -324,7 +326,7 @@ namespace MountainTide
                 if (seeder) DrawSeedFreight(g,d,h);
                 if (seeder && SeederResting(d)) DrawSeederIdleLight(g,d,h);
                 g.Restore(transform);
-                if (contact>0) DrawCradleLip(g,socket,atHatch,mainSocket,contact);
+                if (contact>0) DrawCradleLip(g,d.Number,socket,contact);
                 if (d.Result!="" && d.Phase==FlightPhase.Lift)
                 {
                     float w=g.MeasureString(d.Result,F(12,true)).Width+12;

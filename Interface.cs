@@ -33,6 +33,7 @@ namespace MountainTide
         {
             g.FillRectangle(B(Color.FromArgb(104,20,29,23)),0,0,W,H);
             if(panel=="settings"){DrawSoundSettings(g);return;}
+            if(panel=="catch-bag"){DrawCatchBag(g);return;}
             if(panel=="seed-depot"){DrawSeedDepotPanel(g);return;}
             if(InTradeCatalog){
                 DrawTradeCatalog(g);
@@ -56,8 +57,8 @@ namespace MountainTide
                 TextAt(g,"作物平时也会生长，关掉游戏后照常计时。",15,Col("64715d"),390,414,500,42,false,true);
                 ModalButton(g,715,494,181,"休息到明天","sleep");
             }else{
-                string[] lines={"铲子开田，前五块免费。选麦种，按住划过空田可逐格播种。","水滴出现才可浇水。点击虫鸟或受害作物，走近完成治理。","粮站换现钱，码头换星元。点货品，拖动数量滑块，再确认。","未来工坊出售无人机和种子培育仪。首架采收机 100 星元。","开满 36 块田，让六类无人机各完成一次作业，达成全田自动化。","B 背包，T 穿越，W 水壶，Esc 收起，F11 全屏。进度自动保存。"};
-                for(int i=0;i<lines.Length;i++)TextAt(g,lines[i],15,ink,387,252+i*40,512,38);
+                string[] lines={"铲子开田，前五块免费。选麦种，按住划过空田可逐格播种。","水滴出现才可浇水。点击虫鸟或受害作物，走近完成治理。","粮站换现钱，码头换星元。点货品，拖动数量滑块，再确认。","码头右下角的小船可以钓鱼。鲜鱼交粮站，海中藏品卖给码头。","未来工坊出售无人机和种子培育仪。首架采收机 100 星元。","开满 36 块田，让六类无人机各完成一次作业，达成全田自动化。","B 背包，T 穿越，W 水壶，Esc 收起，F11 全屏。进度自动保存。"};
+                for(int i=0;i<lines.Length;i++)TextAt(g,lines[i],15,ink,387,244+i*34,512,32);
                 ModalButton(g,740,494,157,"回到游戏","close");
             }
         }
@@ -70,6 +71,7 @@ namespace MountainTide
                 return;
             }
             if(panel=="settings"){SoundSettingsAction(a);return;}
+            if(HandleFishingAction(a)||HandleCatchBagAction(a))return;
             if(HandleTradeAction(a))return;
             if(HandleFieldCare(a))return;
             if(HandleSeedDepotAction(a))return;
@@ -89,12 +91,7 @@ namespace MountainTide
             }
             if(a=="relief"&&!Sea&&panel=="supply"&&state.NeedsSeed()){state.Seeds[0]++;Store();return;}
             if(a.StartsWith("equip")&&Sea&&panel=="tech"){
-                int id=int.Parse(a.Substring(5));
-                bool firstSeeder=id==FarmState.SeederDrone&&!state.SeedWarehouseUnlocked;
-                if(state.Equip(id)){
-                    if(firstSeeder)seedDepotAnnounceUntil=T+7;
-                    Store();Tell(firstSeeder?"种子仓已解锁，放入种子后无人机就会出发。":"已购入"+FarmState.Machines[id]+"。");
-                }
+                int id;if(int.TryParse(a.Substring(5),out id))BuyWorkshopMachine(id);
                 return;
             }
             if(a=="sleep"&&scene==Scene.House&&panel=="bed"){state.Rest();Store();panel="";Tell("第 "+state.Day+" 天清晨，去看看田里的收成吧。");}
@@ -114,8 +111,8 @@ namespace MountainTide
                 return;
             }
             if(tool=="feed"){
-                if(!state.Feed(i,state.Now)){Tell("请对生长中的作物使用背包里的化肥。");return;}
-                Store();audio.Play(FarmSound.Fertilize);Float("生长加快",b);return;
+                if(!state.Feed(i,state.Now)){Tell(p.Fertilized?AlreadyFertilized:"请对生长中的作物使用背包里的化肥。");return;}
+                Store();audio.Play(FarmSound.Fertilize);Float("已施肥 · 提前 "+FarmState.FertilizerBonusSeconds+" 秒",b);return;
             }
             SelectCell(i);
         }

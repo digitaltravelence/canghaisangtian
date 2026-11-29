@@ -15,15 +15,17 @@ namespace MountainTide
         bool BuyingHere {get{return panel=="supply";}}
         bool SellingAtHarbor {get{return panel=="harbor";}}
         string TradeCurrency {get{return SellingAtHarbor?"星元":"现钱";}}
-        string TradeUnit {get{return BuyingHere?"袋":"份";}}
+        FishingCatch TradeCatch {get{return FarmState.IsCatchItem(tradeItem)?FishingCatch.All[tradeItem-FarmState.FirstCatchItem]:null;}}
+        string TradeUnit {get{return TradeCatch==null?(BuyingHere?"袋":"份"):TradeCatch.IsFish?"条":"件";}}
         int CurrentTradeLimit {get{return state.TradeLimit(BuyingHere,SellingAtHarbor,tradeItem);}}
         string TradeItemName {
-            get{return tradeItem==FarmState.FertilizerItem?"化肥":Crop.All[tradeItem].Name+(BuyingHere?"种子":"");}
+            get{return TradeCatch!=null?TradeCatch.Name:tradeItem==FarmState.FertilizerItem?"化肥":Crop.All[tradeItem].Name+(BuyingHere?"种子":"");}
         }
 
         void DrawTradeQuantity(Graphics g)
         {
             bool buy=BuyingHere, fertilizer=tradeItem==FarmState.FertilizerItem;
+            FishingCatch entry=TradeCatch;
             int limit=CurrentTradeLimit;
             bool available=limit>0&&tradeQuantity>=1&&tradeQuantity<=limit;
             int price=FarmState.TradePrice(buy,SellingAtHarbor,tradeItem);
@@ -33,14 +35,16 @@ namespace MountainTide
             g.FillRectangle(B(Color.FromArgb(127,24,33,26)),0,0,W,H);
             Plate(g,359,153,568,406,Color.FromArgb(150,46,41,28),Color.FromArgb(110,46,41,28),14);
             Plate(g,355,147,570,406,Col("fcf3db"),Col("8b7851"),13);
-            TextAt(g,buy?"购买货品":"出售收成",26,ink,381,161,394,42,true);
+            TextAt(g,buy?"购买货品":entry==null?"出售收成":entry.IsFish?"出售鲜鱼":"出售藏品",26,ink,381,161,394,42,true);
             ModalButton(g,858,166,42,"×","trade-back",true,false);
 
             Plate(g,380,216,519,99,Col("f4e8c9"),Col("d4c297"),9);
-            Image picture=fertilizer?art.Tools[2]:buy?art.SeedPackets[tradeItem]:art.Plants[tradeItem,2];
-            FitSprite(g,picture,391,226,71,72);
+            if(entry!=null)DrawCatchIcon(g,tradeItem-FarmState.FirstCatchItem,new RectangleF(391,226,71,72));
+            else FitSprite(g,fertilizer?art.Tools[2]:buy?art.SeedPackets[tradeItem]:art.Plants[tradeItem,2],391,226,71,72);
             TextAt(g,TradeItemName,21,ink,477,224,244,34,true);
-            TextAt(g,fertilizer?"每份可提前 20 秒成熟":"成熟时间  "+Crop.All[tradeItem].Seconds+" 秒",15,Col("596650"),477,264,206,26);
+            string detail=entry!=null?entry.Rarity+(entry.IsFish?" · 海鱼":" · 海中藏品"):
+                fertilizer?"每份可提前 20 秒成熟":"成熟时间  "+Crop.All[tradeItem].Seconds+" 秒";
+            TextAt(g,detail,15,Col("596650"),477,264,206,26);
             TextAt(g,"单价  "+price+" "+TradeCurrency,16,ink,689,228,196,29,true);
             TextAt(g,"当前持有  "+held+" "+TradeUnit,15,Col("596650"),689,264,200,26);
 
@@ -63,8 +67,9 @@ namespace MountainTide
                 TextAt(g,limit.ToString(),12,Col("70785e"),TradeSliderRight-23,417,46,18,false,true);
             }
             string note="每笔最多 "+FarmState.MaxTradeQuantity+" "+TradeUnit;
+            if(entry!=null&&!entry.IsFish)note+=" · 售出后保留收藏记录";
             if(limit==0)note=buy?(balance<price?"现钱不足，暂时无法购买":"背包已满，暂时无法购买"):
-                (held==0?"背包里还没有这种作物":"钱包余额已达上限");
+                (held==0?(entry==null?"背包里还没有这种作物":entry.IsFish?"背包里还没有这种鱼":"背包里还没有这件藏品"):"钱包余额已达上限");
             else if(tradeQuantity>limit)note="可交易数量已变化，请重新选择";
             TextAt(g,note,13,limit==0?Col("945846"):Col("747961"),380,424,519,25,false,true);
 
@@ -105,10 +110,16 @@ namespace MountainTide
         {
             if(!InTradeCatalog)return false;
             if(tradeItem<0){
+                if(a=="trade-crops"||a=="trade-catches"){
+                    if(!BuyingHere){
+                        CancelCatalogDrag();catalogCatches=a=="trade-catches";catalogOffset=0;hover="";
+                    }
+                    return true;
+                }
                 const string prefix="trade-item-";
                 if(!a.StartsWith(prefix))return false;
                 int id;
-                if(!int.TryParse(a.Substring(prefix.Length),out id)||id<0||id>(BuyingHere?FarmState.FertilizerItem:Crop.All.Length-1))return true;
+                if(!int.TryParse(a.Substring(prefix.Length),out id)||FarmState.TradePrice(BuyingHere,SellingAtHarbor,id)==0)return true;
                 if(BuyingHere&&id!=FarmState.FertilizerItem&&!state.CropUnlocked(id))return true;
                 tradeItem=id;tradeQuantity=1;tradeNoticeUntil=-1;hover="";return true;
             }

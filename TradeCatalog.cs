@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 
 namespace MountainTide
 {
@@ -14,9 +15,16 @@ namespace MountainTide
         PointF catalogPress;
         int catalogPressedItem=-1;
         bool catalogHeld, catalogDragged, catalogScrolling, catalogOnRail;
+        bool catalogCatches;
+        static int[] MarketCatches(bool fish){
+            return Enumerable.Range(0,FishingCatch.All.Length).Where(i=>FishingCatch.All[i].IsFish==fish)
+                .Select(i=>FarmState.FirstCatchItem+i).ToArray();
+        }
+        static readonly int[] grainCatches=MarketCatches(true),harborCatches=MarketCatches(false);
+        int[] MarketCatchItems {get{return panel=="harbor"?harborCatches:grainCatches;}}
 
         bool InTradeCatalog { get { return panel=="supply" || panel=="grain" || panel=="harbor"; } }
-        int CatalogCount { get { return FarmState.CropOrder.Length+(panel=="supply"?1:0); } }
+        int CatalogCount { get { return catalogCatches?MarketCatchItems.Length:FarmState.CropOrder.Length+(panel=="supply"?1:0); } }
         float CatalogHeight { get { return (CatalogCount-1)/2*CatalogRowStep+CatalogCardHeight+4; } }
         float CatalogLimit { get { return Math.Max(0,CatalogHeight-CatalogView.Height); } }
 
@@ -27,6 +35,7 @@ namespace MountainTide
         }
         int CatalogItem(int slot)
         {
+            if(catalogCatches)return MarketCatchItems[slot];
             return slot<FarmState.CropOrder.Length ? FarmState.CropOrder[slot] : FarmState.FertilizerItem;
         }
         bool CatalogUnlocked(int id)
@@ -68,14 +77,21 @@ namespace MountainTide
         void ResetTradeCatalog()
         {
             CancelCatalogDrag();
-            catalogOffset=0;
+            catalogOffset=0;catalogCatches=false;
+        }
+        void CatalogTab(Graphics g,int x,string name,string action,bool selected,Color accent)
+        {
+            Plate(g,x,203,127,30,selected?accent:Col("eee5cc"),selected?accent:Col("d2c095"),9);
+            TextAt(g,name,15,selected?cream:ink,x,202,127,31,true,true);
+            HitBox(x,203,127,30,action);
         }
         bool CatalogPointerDown(PointF point)
         {
-            if (!InTradeCatalog || (!CatalogView.Contains(point) && !CatalogRail.Contains(point))) return false;
+            bool onRail=CatalogLimit>0&&CatalogRail.Contains(point);
+            if (!InTradeCatalog || (!CatalogView.Contains(point) && !onRail)) return false;
             CancelCatalogDrag();
             catalogPress=point;catalogStartOffset=catalogOffset;catalogPressedItem=CatalogItemAt(point);
-            catalogHeld=true;catalogOnRail=CatalogRail.Contains(point);
+            catalogHeld=true;catalogOnRail=onRail;
             if (catalogOnRail) {
                 RectangleF thumb=CatalogThumb();
                 catalogGripOffset=point.Y>=thumb.Top && point.Y<=thumb.Bottom ? point.Y-thumb.Top : thumb.Height/2;
@@ -135,14 +151,18 @@ namespace MountainTide
             Plate(g,263,119,55,54,Col("f7eccf"),Col("d1be93"),12);
             FitSprite(g,supply?art.SeedPackets[0]:sea?art.Tools[6]:art.Plants[0,2],270,123,41,45);
             TextAt(g,supply?"青芽种子铺":sea?"码头收购摊":"山村粮站",28,cream,331,111,358,44,true);
-            TextAt(g,supply?"普通种子与田间补给":sea?"未来码头以星元收购农作物":"山村粮站以现钱收购农作物",
+            TextAt(g,supply?"普通种子与田间补给":sea?"以星元收购农作物与海中藏品":"以现钱收购农作物与鲜鱼",
                 14,trim,333,153,412,24);
             Plate(g,748,126,201,39,Color.FromArgb(38,14,24,17),trim,15);
             FitSprite(g,art.Tools[sea?6:5],758,134,24,22);
             TextAt(g,(sea?"星元   ":"现钱   ")+(sea?state.StarCredits:state.Cash),16,cream,790,126,151,39,true);
             ModalButton(g,979,126,38,"×","close",true,false);
 
-            TextAt(g,supply?"店内商品":"收购价目",19,ink,265,200,220,37,true);
+            if(supply)TextAt(g,"店内商品",19,ink,265,200,220,37,true);
+            else{
+                CatalogTab(g,265,"农作物","trade-crops",!catalogCatches,accent);
+                CatalogTab(g,401,sea?"海中藏品":"鲜鱼","trade-catches",catalogCatches,accent);
+            }
             TextAt(g,"共 "+CatalogCount+" 种",14,Col("70745d"),914,203,80,32,false,true);
             GraphicsState content=g.Save();
             try {
@@ -156,14 +176,16 @@ namespace MountainTide
                     HitBox(visible.X,visible.Y,visible.Width,visible.Height,"trade-item-"+id,CatalogUnlocked(id));
                 }
             } finally {g.Restore(content);}
-            RectangleF thumb=CatalogThumb();
-            Plate(g,thumb.X+2,CatalogRail.Top,5,CatalogRail.Height,Col("e4d8b9"),Col("ded1af"),2);
-            Plate(g,thumb.X,thumb.Y,thumb.Width,thumb.Height,catalogOnRail?accent:Col("a99a73"),Col("94845e"),4);
+            if(CatalogLimit>0){
+                RectangleF thumb=CatalogThumb();
+                Plate(g,thumb.X+2,CatalogRail.Top,5,CatalogRail.Height,Col("e4d8b9"),Col("ded1af"),2);
+                Plate(g,thumb.X,thumb.Y,thumb.Width,thumb.Height,catalogOnRail?accent:Col("a99a73"),Col("94845e"),4);
+            }
 
             g.FillRectangle(B(Col("d3c6a6")),265,547,749,1);
             string notice=TradeCatalogNotice;
             bool relief=supply && state.NeedsSeed();
-            TextAt(g,notice.Length>0?notice:"点选商品查看详情，滚轮或上下拖动可翻阅。",
+            TextAt(g,notice.Length>0?notice:CatalogLimit>0?"点选商品查看详情，滚轮或上下拖动可翻阅。":"点选商品，查看收购价并选择出售数量。",
                 15,notice.Length>0?accent:Col("65715a"),267,560,relief?550:732,38,notice.Length>0);
             if (relief) ModalButton(g,837,561,178,"领一袋救急麦种","relief");
         }
@@ -171,19 +193,21 @@ namespace MountainTide
         {
             float x=bounds.X,y=bounds.Y;
             bool fertilizer=id==FarmState.FertilizerItem,unlocked=CatalogUnlocked(id);
+            bool catchItem=FarmState.IsCatchItem(id);
+            FishingCatch entry=catchItem?FishingCatch.All[id-FarmState.FirstCatchItem]:null;
             bool pointed=unlocked && !catalogDragged && hover=="trade-item-"+id;
             Color paper=!unlocked?Col("ece9d9"):pointed?Col("fffbec"):Col("fcf5df");
             Color edge=pointed?accent:!unlocked?Col("d3ceb9"):Col("d2c095");
             Color body=unlocked?ink:Col("64695c"),muted=unlocked?Col("646f59"):Col("777a6e");
             Plate(g,x,y,bounds.Width,bounds.Height,paper,edge,9);
             Plate(g,x+13,y+13,64,70,unlocked?Col("efe8ca"):Col("e4e3d4"),unlocked?Col("d9c99f"):Col("d0cfbe"),9);
-            Image artImage=fertilizer?art.Tools[2]:supply?art.SeedPackets[id]:art.Plants[id,2];
-            FitSprite(g,artImage,x+19,y+18,52,60);
-            string name=fertilizer?"化肥":Crop.All[id].Name+(supply?"种子":"");
+            if(catchItem)DrawCatchIcon(g,id-FarmState.FirstCatchItem,new RectangleF(x+17,y+16,56,64));
+            else FitSprite(g,fertilizer?art.Tools[2]:supply?art.SeedPackets[id]:art.Plants[id,2],x+19,y+18,52,60);
+            string name=catchItem?entry.Name:fertilizer?"化肥":Crop.All[id].Name+(supply?"种子":"");
             TextAt(g,name,20,body,x+89,y+9,228,34,true);
-            string detail=fertilizer?"施用后提前 20 秒成熟":Crop.All[id].Seconds+" 秒成熟";
+            string detail=catchItem?entry.Rarity+(entry.IsFish?" · 海鱼":" · 海中藏品"):fertilizer?"每茬一次 · 提前 "+FarmState.FertilizerBonusSeconds+" 秒成熟":Crop.All[id].Seconds+" 秒成熟";
             TextAt(g,detail,14,muted,x+90,y+43,245,24);
-            string unit=supply?"袋":"份";
+            string unit=catchItem?(entry.IsFish?"条":"件"):supply?"袋":"份";
             int held=state.TradeHeld(supply,id);
             string stock=(supply?"持有 ":"背包 ")+held+" "+unit;
             TextAt(g,stock,14,muted,x+90,y+67,248,22);

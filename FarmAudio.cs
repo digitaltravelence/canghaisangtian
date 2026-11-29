@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace MountainTide
 {
-    internal enum FarmSound { Till, Sow, Water, Pick, Reap, Fertilize }
+    internal enum FarmSound { Till, Sow, Water, Pick, Reap, Fertilize, FloatSplash, Bite }
 
     // One output stream mixes the score and all current gestures. Windows only
     // sees short, reusable PCM buffers, including when an effect overlaps itself.
@@ -48,7 +48,7 @@ namespace MountainTide
             musicGain = preferences.MusicEnabled ? preferences.MusicVolume / 100.0 : 0;
             effectsGain = preferences.EffectsEnabled ? preferences.EffectsVolume / 100.0 : 0;
             music = ReadPcm("pasture");
-            string[] names = { "till", "sow", "water", "pick", "reap", "fertilize" };
+            string[] names = { "till", "sow", "water", "pick", "reap", "fertilize", "float-splash", "bite" };
             effects = new short[names.Length][];
             for (int i = 0; i < names.Length; i++) effects[i] = ReadPcm(names[i]);
             worker = new Thread(PlayBuffers);
