@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {once} from 'node:events';
 import {checkGrowth,checkWorkshop} from './workshop.mjs';
+import {checkSlots} from './save-slots.mjs';
+import {checkFieldInput,toolTipVisible} from './field-input.mjs';
 const endpoint=process.argv[2] || 'http://127.0.0.1:4175/';
 const browser=[process.env.CHROME_BIN,'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -19,8 +21,19 @@ const child=spawn(browser,['--headless=new','--remote-debugging-port=0','--no-fi
 let socket;const errors=[];
 try{
   const portFile=join(profile,'DevToolsActivePort');
-  for(let i=0;i<150&&!existsSync(portFile);i++)await sleep(100);
-  const port=(await readFile(portFile,'utf8')).split(/\r?\n/)[0];
+  const deadline=Date.now()+15000;
+  let port;
+  while(Date.now()<deadline){
+    try{
+      const contents=await readFile(portFile,'utf8');
+      const candidate=Number(/^(\d+)\r?\n/.exec(contents)?.[1]);
+      if(Number.isInteger(candidate)&&candidate>0&&candidate<=65535){port=candidate;break;}
+    }catch(error){
+      if(error.code!=='ENOENT'&&error.code!=='EBUSY')throw error;
+    }
+    await sleep(100);
+  }
+  if(!port)throw Error('Chrome did not publish its debugging port within 15 seconds.');
   const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   socket=new WebSocket(targets.find(x=>x.type==='page').webSocketDebuggerUrl);
   await new Promise((done,fail)=>{socket.onopen=done;socket.onerror=fail;});
@@ -52,20 +65,17 @@ try{
   await cmd('Page.addScriptToEvaluateOnNewDocument',{source:"const realNow=Date.now.bind(Date);globalThis.testTimeShift=0;Date.now=()=>realNow()+globalThis.testTimeShift;"});
   await cmd('Page.navigate',{url:endpoint});
   await until("!document.querySelector('#loading') && document.querySelector('#place')?.innerText==='云岫农场'","farm startup",30000);
-  await screen('farm');await control('tool-shovel');
-  await tap(await ground(179,334));await tap(await ground(263,334));
-  await until(state+'?.plots[0].opened && '+state+'?.plots[1].opened','two real field hits');
-  await control('open-seeds');await control('seed-0');
-  const a=await ground(179,334),b=await ground(263,334);
-  await mouse('mousePressed',a,{button:'left',buttons:1,clickCount:1});
-  await mouse('mouseMoved',b,{button:'left',buttons:1});
-  await mouse('mouseReleased',b,{button:'left',buttons:0,clickCount:1});
-  await until(state+'?.seeds[0]===3','drag-sown two plots');
+  await screen('farm');
+  await checkFieldInput({cmd,evaluate,until,mouse,tap,control,rect,ground,state,screen});
+  const a=await ground(179,334);
   // Chrome bypasses the installed worker for a forced reload. Exercise an ordinary player refresh.
   await evaluate('window.preRefreshDocument=true');
   await cmd('Page.reload');await until("!window.preRefreshDocument&&!document.querySelector('#loading')&&document.querySelector('#place')?.textContent==='云岫农场'",'refresh farm',30000);
   await evaluate('globalThis.testTimeShift=60000');
-  await control('tool-feed');await mouse('mousePressed',a,{button:'left',buttons:1,clickCount:1});await mouse('mouseReleased',await ground(900,600),{button:'left',clickCount:1});await sleep(200);
+  await control('tool-feed');
+  await until("!!document.querySelector('#bar [data-action=tool-feed].selected')",'select tool after reload');
+  assert.equal(await evaluate(toolTipVisible),false,'the one-time hint stays dismissed after reloading');
+  await mouse('mousePressed',a,{button:'left',buttons:1,clickCount:1});await mouse('mouseReleased',await ground(900,600),{button:'left',clickCount:1});await sleep(200);
   assert.equal(await evaluate(state+'.stock[0]'),0);
   await tap(a);await until(state+'.stock[0]===4','mature priority with fertilizer equipped',12000);
   await tap(await ground(865,110));await until("document.querySelector('[role=dialog]')?.ariaLabel==='山村粮站'",'walk to grain station',12000);
@@ -86,7 +96,7 @@ try{
   await sleep(650);await tap(await ground(1150,626));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click fishing boat');
   await control('rod');await until("document.querySelector('#bar b')?.innerText==='咬钩了！'",'fishing bite',19000);
   await control('rod');await until(state+'.catchStock.reduce((a,b)=>a+b,0)===1','catch committed');await screen('fishing');await control('dock');
-  await control('open-settings');await control('mute-music');assert.equal(await evaluate("JSON.parse(localStorage.getItem('canghai.audio.v1')).musicOn"),false);await control('close');
+  await control('open-settings');await control('mute-music');await until(state+'.settings.musicOn===false','save music preference in the current farm');await control('close');
   await control('travel');await sleep(1200);
   await cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
   await cmd('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});await sleep(400);
@@ -114,6 +124,7 @@ try{
   const helpers={cmd,evaluate,until,tap,control,ground,state,screen};
   await checkGrowth(helpers);
   await checkWorkshop(helpers);
+  await checkSlots({...helpers,profile});
   assert.deepEqual(errors,[]);console.log('PASS real browser: till, drag sow, reload, cancel & harvest, grain sale, time travel, boat, fishing, settings, portrait touch and camera.');
 }finally{
   socket?.close();if(child.pid&&child.exitCode===null){const stopped=once(child,'exit').catch(()=>{});child.kill();await stopped;}

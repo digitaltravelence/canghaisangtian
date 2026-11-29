@@ -1,7 +1,7 @@
 import { INT_MAX } from '../data/catalog.js';
 import { progressionMasks } from '../model/progression.js';
-import { emptyPlot, newState } from '../model/types.js';
-import type { CareKind, FarmState, WarehouseLot } from '../model/types.js';
+import { defaultSettings, emptyPlot, newState } from '../model/types.js';
+import type { CareKind, FarmSettings, FarmState, WarehouseLot } from '../model/types.js';
 
 const isInt=(n:unknown,min=0,max=INT_MAX):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=min&&n<=max;
 function requireValue(condition:unknown,field:string):asserts condition {
@@ -11,6 +11,26 @@ const record=(o:unknown):o is Record<string,unknown>=>!!o&&typeof o==='object'&&
 const intArray=(value:unknown,size:number)=>Array.isArray(value)&&value.length===size&&value.every(v=>isInt(v));
 const kinds:CareKind[]=['none','water','pest','bird'];
 const kind=(value:unknown):boolean=>kinds.includes(value as CareKind);
+
+function readSettings(value:unknown, legacy:unknown):FarmSettings {
+  const settings=defaultSettings();
+  if(value!==undefined)requireValue(record(value),'设置');
+  const source=value??legacy;
+  if(!record(source))return settings;
+  for(const channel of ['music','effects'] as const){
+    const volume=source[channel];
+    const enabledKey=`${channel}On` as const, enabled=source[enabledKey];
+    if(value!==undefined){
+      requireValue(typeof volume==='number'&&Number.isFinite(volume)&&volume>=0&&volume<=100,channel);
+      requireValue(typeof enabled==='boolean',enabledKey);
+    }
+    if(typeof volume==='number'&&Number.isFinite(volume))settings[channel]=Math.max(0,Math.min(100,volume));
+    if(typeof enabled==='boolean')settings[enabledKey]=enabled;
+  }
+  if(value!==undefined&&source.toolHintSeen!==undefined)requireValue(typeof source.toolHintSeen==='boolean','道具引导');
+  settings.toolHintSeen=source.toolHintSeen===true;
+  return settings;
+}
 
 // v5 stored purchase prerequisites and inventory, but had no cash-sales ledger.
 function upgradeV5Progress(s:FarmState):void {
@@ -38,7 +58,7 @@ function upgradeV5Progress(s:FarmState):void {
 
 // Validate the whole snapshot before replacing either slot. Session-only care claims
 // are cleared because their owners and animation timers are not persisted.
-export function validateState(input:unknown):FarmState {
+export function validateState(input:unknown,legacySettings?:unknown):FarmState {
   requireValue(record(input),'根节点');
   const legacy=input.saveVersion===5;
   requireValue(legacy||input.saveVersion===6,'版本');
@@ -114,6 +134,6 @@ export function validateState(input:unknown):FarmState {
   requireValue(expected===s.nextSeedOrder,'种子遗失');
   s.catchStock.forEach((qty,id)=>{if(qty>0)s.catchDiscovered[id]=true;});
   if(legacy)upgradeV5Progress(s);
-  const state=Object.assign(newState(s.beginning),s);
+  const state=Object.assign(newState(s.beginning),s,{settings:readSettings(input.settings,legacySettings)});
   return Object.assign(state,progressionMasks(state));
 }

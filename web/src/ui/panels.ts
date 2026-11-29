@@ -2,9 +2,10 @@ import type { Game,Panel } from '../game.js';
 import { CROPS, CROP_ORDER, MACHINES, MACHINE, CATCHES, FIELD_MACHINES, FERTILIZER_PRICE } from '../data/catalog.js';
 import type { Farm } from '../model/farm.js';
 import type { Assets } from '../resources/assets.js';
+import type { FarmState } from '../model/types.js';
 export interface PanelState {
   item:number; quantity:number; premium:boolean; catchTab:boolean; crop:number; station:number;
-  pendingImport:boolean;
+  pendingImport?:FarmState;
 }
 type Category=Parameters<Assets['icon']>[0];
 export const image=(g:Game,kind:Category,id:number)=>`<img draggable="false" alt="" src="${g.assets.icon(kind,id)}">`;
@@ -12,8 +13,8 @@ export function button(label:string,act:string,cls='',disabled=false){
   return `<button type="button" data-action="${act}" class="${cls}" ${disabled?'disabled':''}>${label}</button>`;
 }
 const tab=(text:string,action:string,active:boolean)=>button(text,action,active?'selected':'');
-function card(g:Game,kind:Category,id:number,title:string,sub:string,action:string,disabled=false,muted=false){
-  return button(image(g,kind,id)+`<span><b>${title}</b><small>${sub}</small></span>`,action,muted?'card muted':'card',disabled);
+function card(g:Game,kind:Category,id:number,title:string,sub:string,action:string,disabled=false,state:''|'muted'|'selected'=''){
+  return button(image(g,kind,id)+`<span><b>${title}</b><small>${sub}</small></span>`,action,state?'card '+state:'card',disabled);
 }
 function lockedOffer(g:Game,kind:Category,id:number,name:string,action:string,hint:string){
   return `<div class="locked-offer" tabindex="0" role="group" aria-disabled="true"
@@ -23,13 +24,15 @@ function lockedOffer(g:Game,kind:Category,id:number,name:string,action:string,hi
   </div>`;
 }
 const amount=(value:number,max:number)=>`<div class="amount">${button('−','less','round',max<1)}<input aria-label="数量" data-range="qty" type="range" min="1" max="${Math.max(1,max)}" value="${Math.min(value,Math.max(1,max))}" ${max<1?'disabled':''}>${button('+','more','round',max<1)}<output id="qty-value">${max<1?0:value}</output></div>`;
+export const TOOL_TOGGLE_HINT='再次点击同一道具即可取消使用，光标会恢复默认。';
 const helpLines=[
-  '用铲子任选草地开垦，前五块免费。打开种袋，点选小麦后可划过空田连续播种。',
+  '点击荒地，核对费用后确认开垦，前五块免费。打开种袋，点选小麦后可划过空田连续播种。',
+  TOOL_TOGGLE_HINT+'选好种子后，也可以再点底部种袋放下。',
   '点水滴、害虫或飞鸟气泡，角色会走到田边照料。拿着任何工具都能点击成熟作物采收。',
   '粮站收购作物和鲜鱼，所得现钱可开田。累计采收、开垦和粮站销售收入会逐步解锁新种子。',
   '点左上角成长目标查看进度。达到各机型的农场条件后，才可在未来工坊用星元购买。',
   '未来码头右下角的小船可以出海。鲜鱼交粮站，科技藏品可留作纪念或卖给码头。',
-  '滚轮或双指缩放；双指拖动画面，鼠标按住 Shift 拖动平移。右键或重复点当前农具可放下。',
+  '滚轮或双指缩放，双指拖动画面，鼠标按住 Shift 拖动平移。也可用鼠标右键放下手中的道具。',
   '1 农具，2 种袋，3 化肥，W 水壶，B 背包，T / 空格穿越，Esc 收起。'
 ];
 const marketInfo=(g:Game,id:number)=>{
@@ -70,21 +73,26 @@ function drawer(g:Game,s:PanelState){
     .filter(([key])=>g.scene==='farm'||key!=='tools').map(([key,text])=>tab(text,'open-'+key,g.panel===key)).join('');
   let content='';
   if(g.panel==='tools'){
-    content=[['铲子','shovel',0],['水壶','water',2],['化肥','feed',3]].map(([name,action,id])=>
-      card(g,'tool',Number(id),String(name),action==='feed'?(p?.fertilized?'这茬已施肥':'库存 '+st.fertilizer+' 袋'):'选择农具','tool-'+action,
-        action==='water' ? !!p&&!f.canWater(g.activePlot,g.now) : action==='feed'&&!p?.fertilized&&(!!p?!f.canFeed(g.activePlot,g.now):st.fertilizer<1),
-        action==='feed'&&!!p?.fertilized)).join('');
+    content=([['铲子','shovel',0],['水壶','water',2],['化肥','feed',3]] as const).map(([name,action,id])=>{
+      const selected=g.tool===action;
+      const unavailable=action==='water' ? !!p&&!f.canWater(g.activePlot,g.now) : action==='feed'&&!p?.fertilized&&(!!p?!f.canFeed(g.activePlot,g.now):st.fertilizer<1);
+      const detail=action==='feed'?(p?.fertilized?'这茬已施肥':'库存 '+st.fertilizer+' 袋'):'选择农具';
+      const state=selected?'selected':action==='feed'&&p?.fertilized?'muted':'';
+      return card(g,'tool',id,name,selected?'再次点击放下':detail,'tool-'+action,!selected&&unavailable,state);
+    }).join('');
   }else if(g.panel==='seeds'){
-    content=button(s.premium?'优种 › 普通种':'普通种 › 优种','grade','grade')+CROP_ORDER.map(i=>
-      card(g,s.premium?'premium':'seed',i,CROPS[i].name,'× '+(s.premium?st.premiumSeeds:st.seeds)[i],'seed-'+i,
-        g.scene!=='farm'||!(s.premium?st.premiumSeeds:st.seeds)[i])).join('');
+    content=button(s.premium?'优种 › 普通种':'普通种 › 优种','grade','grade')+CROP_ORDER.map(i=>{
+      const count=(s.premium?st.premiumSeeds:st.seeds)[i];
+      const selected=g.tool==='seed'&&g.seed===i&&g.premium===s.premium;
+      return card(g,s.premium?'premium':'seed',i,CROPS[i].name,'× '+count,'seed-'+i,g.scene!=='farm'||!selected&&!count,selected?'selected':'');
+    }).join('');
   }else if(g.panel==='bag')content=CROP_ORDER.map(i=>card(g,'crop',i,CROPS[i].name,'库存 '+st.stock[i],'inspect-crop-'+i)).join('');
   else if(g.panel==='machines'){
     content=button('自动化进度','open-progress')+(f.machineCount(6)?button('种子仓','open-seed-depot'):'')+(f.machineCount(1)?button('种子培育仪','open-cultivation'):'');
     content+=MACHINES.map((m,i)=>card(g,'machine',i,m.name,'持有 '+f.machineCount(i),'inspect-machine-'+i)).join('');
   }
   return `<div class="drawer-head"><nav class="tabs">${tabs}</nav>${button('收起','close')}</div>
-    <div class="drawer-body">${p?`<b>${!p.opened?'未开垦草地':p.cropId<0?'空田':CROPS[p.cropId].name}</b>`:''}${content}</div>`;
+    <div class="drawer-body">${p?.opened?`<b>${p.cropId<0?'空田':CROPS[p.cropId].name}</b>`:''}${content}</div>`;
 }
 function machinePanel(g:Game){
   const f=g.farm;
@@ -135,7 +143,7 @@ function incubator(g:Game,s:PanelState) {
   return tabs+'<p>每批投入 1–10 袋同种普通种子，完成后领取等量优种。</p>'+seedChoices(g,s)+amount(s.quantity,lim)+button('开始培育','incubate','primary',lim<1);
 }
 export function growthGoal(f:Farm):{title:string;detail:string}{
-  if(f.openCount<5)return {title:'免费开田 '+f.openCount+'/5',detail:'选铲子，任选草地开垦，播下小麦。'};
+  if(f.openCount<5)return {title:'免费开田 '+f.openCount+'/5',detail:'点一块草地，确认开垦后就能播下小麦。'};
   const nextSeed=CROP_ORDER.find(id=>!f.cropUnlocked(id));
   if(nextSeed===CROP_ORDER[1])return {title:CROPS[nextSeed].name+' · '+f.cropUnlockHint(nextSeed),
     detail:'每收完一块田计一次。'+f.cropUnlockHint(nextSeed)+' 后可到青芽种子铺购买。'};
@@ -183,7 +191,12 @@ export function panelMarkup(g:Game,s:PanelState) {
     case 'seed-depot':body=depot(g,s);break;
     case 'progress':body=growthPanel(g);break;
     case 'help':body='<div class="scroll"><p>翻地时，我捡到一只旧怀表。拧动表冠，山谷里竟有了潮声。</p><ul>'+helpLines.map(l=>'<li>'+l+'</li>').join('')+'</ul></div>';break;
-    case 'expand':body=`<p>开垦第 ${f.openCount+1} 块田需要 ${f.nextPlotCost} 现钱。现有 ${f.state.cash} 现钱。</p>${button('确认开垦','till','primary',f.nextPlotCost>f.state.cash)}`;break;
+    case 'expand':{
+      const cost=f.nextPlotCost;
+      body=`<p>开垦第 ${f.openCount+1} 块田${cost?'需要 '+cost+' 现钱':'免费（0 现钱）'}。现有 ${f.state.cash} 现钱。</p>
+        <div class="actions">${button('取消','close')}${button('确认开垦','till','primary',cost>f.state.cash)}</div>`;
+      break;
+    }
     case 'remove':body='<p>铲除后这格可以重新播种，当前作物会被移除。</p>'+button('保留作物','close')+button('确认铲除','remove','primary');break;
     case 'bed':body='<p>睡到次日清晨。田间作物按实际时间生长。</p>'+button('休息到明天','sleep','primary');break;
     case 'settings':{
@@ -191,10 +204,21 @@ export function panelMarkup(g:Game,s:PanelState) {
       body=(['music','effects'] as const).map(ch=>`<div class="volume"><b>${ch==='music'?'背景音乐':'交互音效'}</b>
         <input aria-label="${ch==='music'?'配乐':'音效'}音量" type="range" data-range="${ch}" min="0" max="100" value="${p[ch]}">
         <output id="v-${ch}">${p[ch]}%</output>${button(p[ch+'On' as 'musicOn'|'effectsOn']?'开启':'静音','mute-'+ch)}</div>`).join('')+
-        `<div class="actions">${button('导出农场存档','export')}${button('导入存档','import')}<input type="file" id="save-file" accept=".json,.xml,.bak" hidden></div>`+
-        (s.pendingImport?'<p>导入将替换当前农场，原农场会保留为备份。</p>'+button('确认载入','apply-import','primary')+button('取消导入','cancel-import'):'');break;
+        `<div class="settings-slots"><b>当前农场 · 存档位 ${g.store.activeSlot}</b>${button('存档管理','manage-slots','primary')}</div>
+        <div class="actions">${button('导出农场存档','export')}${button('导入存档','import')}<input type="file" id="save-file" accept=".json,.xml,.bak" hidden></div>`;
+      if(s.pendingImport){
+        const next=s.pendingImport;
+        body+=`<div class="slot-confirm import-confirm"><h3>导入到存档位 ${g.store.activeSlot}？</h3>
+          <p>文件内有 ${next.plots.filter(plot=>plot.opened).length} 块田、${next.cash} 现钱、${next.starCredits} 星元。确认后将替换此存档位的农场。</p>
+          <div class="actions">${button('取消导入','cancel-import')}${button('确认载入','apply-import','danger')}</div></div>`;
+      }
+      break;
     }
   }
-  return `<div class="scrim"><section class="panel" role="dialog" aria-modal="true" aria-label="${titles[g.panel]}">
-    <header><h2>${titles[g.panel]}</h2>${button('×','close','close')}</header><div class="panel-body" ${g.panel==='progress'?'data-scroll':''}>${body}</div></section></div>`;
+  return dialogPanel(titles[g.panel],body,g.panel==='progress');
+}
+
+export function dialogPanel(title:string,body:string,rememberScroll=false):string {
+  return `<div class="scrim"><section class="panel" role="dialog" aria-modal="true" aria-label="${title}">
+    <header><h2>${title}</h2>${button('×','close','close')}</header><div class="panel-body" ${rememberScroll?'data-scroll':''}>${body}</div></section></div>`;
 }

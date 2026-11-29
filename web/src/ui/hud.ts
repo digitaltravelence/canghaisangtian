@@ -1,15 +1,15 @@
-import type { Game, Panel, Tool } from '../game.js';
+import type { Game, ManualTool, Panel } from '../game.js';
 import { CROPS, CATCHES, MACHINES } from '../data/catalog.js';
 import { decodeSaveFile, encodeSave } from '../storage/save.js';
-import type { FarmState } from '../model/types.js';
-import { panelMarkup, marketInfo, quantityLimit, button, image, growthGoal, type PanelState } from './panels.js';
+import { panelMarkup, marketInfo, quantityLimit, button, image, growthGoal, TOOL_TOGGLE_HINT, type PanelState } from './panels.js';
 import { WorkshopPurchase } from './workshop-purchase.js';
 import { UnlockNotice } from './unlock-notice.js';
+import { SaveSlots } from './save-slots.js';
 
 const sceneNames={farm:'云岫农场',house:'山景农舍',harbor:'海上避难所',fishing:'潮汐海钓'};
 export class Hud {
-  private state:PanelState={item:-1,quantity:1,premium:false,catchTab:false,crop:0,station:0,pendingImport:false};
-  private pending?:FarmState;
+  private state:PanelState={item:-1,quantity:1,premium:false,catchTab:false,crop:0,station:0};
+  private importRequest=0;
   private readonly elements = new Map<string,HTMLElement>();
   private lastPanel = '';
   private lastBar = '';
@@ -21,11 +21,18 @@ export class Hud {
   private editing=false;
   private catchReturn:Panel='bag';
   private celebrated=false;
+  private milestoneTimer?:number;
+  private readonly slots:SaveSlots;
   private readonly workshop:WorkshopPurchase;
   private readonly unlockNotice:UnlockNotice;
   private unlockRevision=-1;
   get unlockNoticeOpen(){return this.unlockNotice.open;}
-  resetUnlockNotice(){this.unlockNotice.dismiss();this.unlockRevision=-1;}
+  resetForFarm(){
+    this.unlockNotice.dismiss();this.unlockRevision=-1;
+    this.celebrated=false;window.clearTimeout(this.milestoneTimer);this.el('milestone').hidden=true;
+    this.editing=false;this.catchReturn='bag';this.marketSnapshot='';this.lastRev=-1;
+    this.opened('');
+  }
   constructor(private root:HTMLElement,private g:Game) {
     root.innerHTML=`<div id="status" class="plate"><span id="farm-mark"></span><div><h1 id="place"></h1><small id="day"></small></div></div>
       <button id="goal" class="plate" data-action="open-progress"></button>
@@ -39,6 +46,8 @@ export class Hud {
     for(const el of root.querySelectorAll<HTMLElement>('[id]'))this.elements.set(el.id,el);
     this.workshop=new WorkshopPurchase(root,g);
     this.unlockNotice=new UnlockNotice(root);
+    this.slots=new SaveSlots(g);
+    window.addEventListener('storage',()=>{if(this.slots.open)this.refresh();});
     root.addEventListener('click',event=>{
       const el=(event.target as Element)?.closest<HTMLButtonElement>('button[data-action]');
       if(el&&!el.disabled){this.g.sound.unlock();this.action(el.dataset.action!,event);}
@@ -57,23 +66,29 @@ export class Hud {
     window.addEventListener('pointerup',()=>{this.editing=false;});
     root.addEventListener('change',async e=>{
       const el=e.target as HTMLInputElement;
-      if(el.id!=='save-file'||!el.files?.[0])return;
+      const file=el.files?.[0];
+      if(el.id!=='save-file'||!file)return;
+      const request=++this.importRequest,slot=g.store.activeSlot;
+      this.state.pendingImport=undefined;
+      this.refresh();
       try {
-        if(el.files[0].size>4*1024*1024)throw Error('存档超过 4 MiB。');
-        this.pending=await decodeSaveFile(el.files[0]);this.state.pendingImport=true;
-        g.tell('待导入农场 · '+this.pending.cash+' 现钱 · '+this.pending.plots.filter(p=>p.opened).length+' 块田');
+        const farm=await decodeSaveFile(file);
+        if(request!==this.importRequest || slot!==g.store.activeSlot || g.panel!=='settings' || this.slots.open)return;
+        this.state.pendingImport=farm;
         this.refresh();
-      }catch(error){g.tell(error instanceof Error?error.message:'无法识别这个存档。');}
+      }catch(error){if(request===this.importRequest)g.tell(error instanceof Error?error.message:'无法识别这个存档。');}
     });
   }
   private el(id:string){return this.elements.get(id)!;}
   private text(id:string,value:string){const e=this.el(id);if(e.textContent!==value)e.textContent=value;}
   opened(panel:Panel){
+    if(panel==='expand'||(panel && this.g.message===TOOL_TOGGLE_HINT))this.g.messageUntil=0;
     this.workshop.cancel();
+    this.slots.close();
+    this.importRequest++;this.state.pendingImport=undefined;
     this.state.item=-1;this.state.quantity=1;this.state.catchTab=false;this.scroll=0;
     if(panel==='seeds')this.state.premium=this.g.premium;
     if(panel==='cultivation'||panel==='seed-depot'){this.state.crop=0;this.state.station=0;this.state.premium=false;}
-    if(panel!=='settings'){this.pending=undefined;this.state.pendingImport=false;}
     this.refresh();
   }
   private refresh(){this.panelDirty=true;}
@@ -91,6 +106,8 @@ export class Hud {
   back(){
     if(this.unlockNotice.dismiss())return true;
     if(this.workshop.cancel())return true;
+    if(this.slots.back()){this.refresh();return true;}
+    if(this.state.pendingImport){this.state.pendingImport=undefined;this.importRequest++;this.refresh();return true;}
     if(this.g.panel==='catches'){this.g.show(this.catchReturn);return true;}
     if(this.state.item>=0 && ['grain','harbor','supply'].includes(this.g.panel)){this.state.item=-1;this.refresh();return true;}
     return false;
@@ -115,18 +132,32 @@ export class Hud {
     const total=this.root.querySelector('#trade-total');
     if(total)total.textContent=String(marketInfo(this.g,this.state.item).price*(limit?this.state.quantity:0));
   }
+  selectTool(tool:ManualTool,seed=this.g.seed,premium=this.g.premium){
+    const g=this.g;
+    if(g.busy)return;
+    const same=g.tool===tool && (tool!=='seed'||g.seed===seed&&g.premium===premium);
+    g.equip(same?'hand':tool,seed,premium);
+    if(same||g.farm.state.settings.toolHintSeen||g.farm.state.hasHarvested)return;
+    g.farm.state.settings.toolHintSeen=true;
+    g.save();
+    g.tell(TOOL_TOGGLE_HINT);
+  }
   private action(a:string, click?:MouseEvent) {
     const g=this.g,s=this.state,f=g.farm;
     if(g.busy)return;
+    if(g.panel==='settings' && this.slots.act(a,click)){
+      this.importRequest++;s.pendingImport=undefined;this.refresh();return;
+    }
     if(a.startsWith('open-')){const panel=a.slice(5) as Panel;
+      if(panel==='seeds'&&!g.panel&&g.tool==='seed'){g.equip('hand');return;}
       if(panel==='catches')this.catchReturn=g.tray?g.panel:'bag';
       if(g.panel===panel)g.close();else g.show(panel,g.tray?g.activePlot:-1);return;}
     if(a.startsWith('tool-')){
-      const tool=a.slice(5) as Tool;
-      if(g.panel==='tools' && tool==='feed' && g.activePlot>=0 && f.state.plots[g.activePlot].fertilized){g.tell('这茬作物已施肥。');return;}
-      g.equip(g.tool===tool&&!g.panel?'hand':tool);return;
+      const tool=a.slice(5) as ManualTool;
+      if(g.panel==='tools' && tool==='feed' && g.tool!==tool && g.activePlot>=0 && f.state.plots[g.activePlot].fertilized){g.tell('这茬作物已施肥。');return;}
+      this.selectTool(tool);return;
     }
-    if(a.startsWith('seed-')){g.equip('seed',Number(a.slice(5)),s.premium);return;}
+    if(a.startsWith('seed-')){this.selectTool('seed',Number(a.slice(5)),s.premium);return;}
     if(a.startsWith('item-')){
       const id=Number(a.slice(5));
       if(g.panel==='supply' && id<CROPS.length && !f.cropUnlocked(id))return;
@@ -152,7 +183,7 @@ export class Hud {
       case 'overview':g.world.toggleOverview();return;
       case 'rod':g.useRod();return;
       case 'dock':g.leaveFishing();return;
-      case 'till':g.till(g.activePlot);return;
+      case 'till':g.till();return;
       case 'remove':g.remove();return;
       case 'sleep':f.rest();g.save();g.close();g.tell('天亮了，去看看田里的收成吧。');return;
       case 'relief':if(f.claimRelief()){g.save();g.tell('领到了一袋应急麦种。');}break;
@@ -177,12 +208,12 @@ export class Hud {
       }
       case 'export':{
         const url=URL.createObjectURL(new Blob([encodeSave(f.state)],{type:'application/json'}));
-        const link=document.createElement('a');link.href=url;link.download='沧海桑田-农场存档.json';link.click();
+        const link=document.createElement('a');link.href=url;link.download='沧海桑田-农场存档-位'+g.store.activeSlot+'.json';link.click();
         setTimeout(()=>URL.revokeObjectURL(url),5000);return;
       }
       case 'import':this.root.querySelector<HTMLInputElement>('#save-file')?.click();return;
-      case 'apply-import':if(this.pending){const state=this.pending;this.pending=undefined;s.pendingImport=false;g.replace(state);}break;
-      case 'cancel-import':this.pending=undefined;s.pendingImport=false;break;
+      case 'apply-import':if(s.pendingImport)g.replace(s.pendingImport);break;
+      case 'cancel-import':s.pendingImport=undefined;this.importRequest++;break;
     }
     this.refresh();
   }
@@ -193,7 +224,7 @@ export class Hud {
     if(!f.automationComplete)this.celebrated=false;
     else if(!this.celebrated){
       this.celebrated=true;const ribbon=this.el('milestone');ribbon.hidden=false;
-      setTimeout(()=>{ribbon.hidden=true;},9000);
+      this.milestoneTimer=window.setTimeout(()=>{ribbon.hidden=true;},9000);
     }
     this.text('place',sceneNames[g.scene]); this.text('day',fishing?'海上避难所 · 外湾':
       (g.scene==='harbor'?'2126 · 百年后':'2026 · 现代')+'　 第 '+f.day(g.now)+' 天');
@@ -233,20 +264,28 @@ export class Hud {
       else if(g.tool==='shovel')hint='铲子 · '+(f.openCount===36?'全部田地已开垦':f.nextPlotCost?'下一块 '+f.nextPlotCost+' 现钱':'还可免费开垦 '+(5-f.openCount)+' 块');
       else if(g.tool==='water')hint='水壶 · 点击水滴气泡浇水';
       else if(g.tool==='feed')hint='化肥 × '+st.fertilizer+' · 每茬作物限施一次';
-      else if(!f.openCount)hint='拿起铲子，点击草地 · 前 5 块免费开垦';
-      if(h.kind==='plot'&&st.plots[h.index].cropId>=0){const p=st.plots[h.index],left=f.left(h.index,g.now);
-        hint=CROPS[p.cropId].name+' · '+(left?left+' 秒后成熟':'已成熟，点击采收')+(p.fertilized?' · 已施肥':'');}
+      else if(!f.openCount)hint='点草地确认开垦 · 前 5 块免费';
+      if(h.kind==='plot'){
+        const p=st.plots[h.index];
+        if(!p.opened)hint='点击开垦新田 · '+(f.nextPlotCost?f.nextPlotCost+' 现钱':'免费');
+        else if(p.cropId>=0){const left=f.left(h.index,g.now);
+          hint=CROPS[p.cropId].name+' · '+(left?left+' 秒后成熟':'已成熟，点击采收')+(p.fertilized?' · 已施肥':'');}
+      }
     }
     this.text('prompt',hint);this.el('prompt').hidden=!hint||!!toast;
     const market=['supply','grain','harbor'].includes(g.panel);
-    const changed=!this.editing && (market ? this.marketChanged():this.lastRev!==g.revision && g.panel!=='settings');
+    const changed=!this.editing && (market ? this.marketChanged():this.lastRev!==g.revision && (g.panel!=='settings'||this.slots.open));
     if(g.panel && (this.panelDirty||this.lastPanel!==g.panel||changed)){
       const focused=this.el('dialog').contains(document.activeElement)?document.activeElement as HTMLElement:null;
       const focusKey=focused?.dataset.lock||focused?.dataset.action||focused?.dataset.range;
       const scrollNode=this.root.querySelector('[data-scroll]');if(scrollNode)this.scroll=scrollNode.scrollTop;
-      this.el('dialog').innerHTML=panelMarkup(g,this.state);
+      if(this.slots.open)this.slots.refresh();
+      this.el('dialog').innerHTML=this.slots.open?this.slots.markup():panelMarkup(g,this.state);
       const newList=this.root.querySelector('[data-scroll]');if(newList)newList.scrollTop=this.scroll;
-      if(focusKey && this.lastPanel===g.panel){
+      if(this.slots.nextFocus){
+        this.el('dialog').querySelector<HTMLElement>('[data-action="'+this.slots.nextFocus+'"]')?.focus();
+        this.slots.nextFocus='';
+      }else if(focusKey && this.lastPanel===g.panel){
         this.el('dialog').querySelector<HTMLElement>('[data-lock="'+focusKey+'"],[data-action="'+focusKey+'"]:not(:disabled),[data-range="'+focusKey+'"]')?.focus({preventScroll:true});
       }
     }else if(!g.panel&&this.el('dialog').childElementCount)this.el('dialog').replaceChildren();

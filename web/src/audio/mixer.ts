@@ -1,13 +1,11 @@
 import type { Assets } from '../resources/assets.js';
+import type { FarmSettings } from '../model/types.js';
 
 export type Sound = 'till' | 'sow' | 'water' | 'fertilize' | 'pick' | 'reap' | 'float-splash' | 'bite';
 type Channel = 'music' | 'effects';
-interface Preferences { music: number; effects: number; musicOn: boolean; effectsOn: boolean }
-const key = 'canghai.audio.v1';
 const sounds: Sound[] = ['till','sow','water','fertilize','pick','reap','float-splash','bite'];
 
 export class Mixer {
-  readonly preferences: Preferences = { music:100, effects:100, musicOn:true, effectsOn:true };
   private engine?: AudioContext;
   private music?: GainNode;
   private effects?: GainNode;
@@ -16,20 +14,18 @@ export class Mixer {
   private readonly buffers = new Map<string, Promise<AudioBuffer>>();
   private readonly voices = new Set<AudioBufferSourceNode>();
 
-  constructor(private assets: Assets) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Preferences>;
-      for (const channel of ['music', 'effects'] as const) {
-        const volume=saved[channel], enabled=saved[`${channel}On`];
-        if (typeof volume==='number' && Number.isFinite(volume)) this.preferences[channel]=Math.max(0,Math.min(100,volume));
-        if (typeof enabled==='boolean') this.preferences[`${channel}On`]=enabled;
-      }
-    } catch { /* Browsers may disable storage. */ }
+  constructor(private assets: Assets, public preferences: FarmSettings, private onChange:()=>void) {
     for (const name of ['pasture',...sounds]) void assets.audioBytes(name).catch(()=>{});
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden) void this.engine?.suspend().catch(()=>{});
       else if(this.engine) this.unlock();
     });
+  }
+  useSettings(settings:FarmSettings) {
+    this.preferences=settings;
+    for(const voice of this.voices)voice.stop();
+    this.apply();
+    if(this.engine && settings.musicOn)this.unlock();
   }
   private buffer(name:string):Promise<AudioBuffer> {
     let task=this.buffers.get(name);
@@ -64,7 +60,7 @@ export class Mixer {
     this.preferences[channel]=Math.max(0,Math.min(100,volume));
     this.preferences[`${channel}On`]=enabled;this.apply();
     if(channel==='music'&&enabled)this.unlock();
-    try{localStorage.setItem(key,JSON.stringify(this.preferences));}catch{ /* Active for this session. */ }
+    this.onChange();
   }
   private apply(){
     for(const ch of ['music','effects'] as const){
@@ -73,9 +69,9 @@ export class Mixer {
   }
   play(name:Sound) {
     if(!this.engine||document.hidden||!this.preferences.effectsOn)return;
-    const requested=performance.now();
+    const requested=performance.now(), farmSettings=this.preferences;
     void this.buffer(name).then(buffer=>{
-      if(document.hidden||!this.preferences.effectsOn||performance.now()-requested>800||this.voices.size>=12)return;
+      if(farmSettings!==this.preferences||document.hidden||!this.preferences.effectsOn||performance.now()-requested>800||this.voices.size>=12)return;
       const voice=this.engine!.createBufferSource();voice.buffer=buffer;voice.connect(this.effects!);
       this.voices.add(voice);voice.onended=()=>{voice.disconnect();this.voices.delete(voice);};voice.start();
     }).catch(()=>{});

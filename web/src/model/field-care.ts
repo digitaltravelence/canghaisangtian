@@ -6,6 +6,9 @@ import type { FarmState, Plot, CareKind } from './types.js';
 
 const bits = {none:0, water:1, pest:2, bird:4};
 const kinds = {none:0, water:1, pest:2, bird:3};
+export function farmDay(state: FarmState, now: number): number {
+  return 1 + Math.floor(Math.max(0, now + state.timeBonus - state.beginning) / 90);
+}
 function clearAlert(p: Plot): void {
   p.careAlert='none'; p.careLesson=p.finalCareWarning=p.severeCareRisk=p.terminalCareRisk=false;
   p.alertSeconds=p.careThreat=p.careOwner=0; p.careExecuting=false;
@@ -54,7 +57,7 @@ export class Fields {
   }
   get openCount(): number { return this.state.plots.reduce((n,p)=>n+Number(p.opened),0); }
   get nextPlotCost(): number { return plotPrice(this.openCount+1); }
-  day(now:number): number { return 1+Math.floor(Math.max(0,now+this.state.timeBonus-this.state.beginning)/90); }
+  day(now:number): number { return farmDay(this.state,now); }
   rest():void { this.state.timeBonus+=90; }
   machineCount(id:number):number { return this.state.machineCounts[id]??0; }
   growthSeconds(p:Plot):number {

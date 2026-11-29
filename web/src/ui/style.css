@@ -71,6 +71,18 @@ dialog.workshop-purchase,dialog.unlock-notice{position:fixed;inset:0;margin:auto
 .amount{margin:.8em 0;padding:.6em;background:#eddfbd;border-radius:.6em;flex-wrap:nowrap}input[type=range]{accent-color:#527649;min-width:0;flex:1;height:2.2em}.amount output,.volume output{min-width:3ch;text-align:center;font-variant-numeric:tabular-nums}
 .seed-choices button{display:grid;justify-items:center;font-size:.88em}.seed-choices img{width:2.3em;height:2.3em;object-fit:contain}
 .queue{max-height:5em;overflow:auto}.volume{margin:.55em 0;padding:.55em;border-bottom:1px solid #dac69c}.volume b{white-space:nowrap}
+.settings-slots,.slot-title{display:flex;align-items:center;justify-content:space-between;gap:.6em;flex-wrap:wrap}
+.settings-slots{padding:.7em .55em;border-bottom:1px solid #dac69c}
+.save-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65em}
+.save-slot{display:flex;min-width:0;flex-direction:column;padding:.8em;background:#fff9e9;border:1px solid #d1ba90;border-radius:.55em}
+.save-slot.current{border-color:#749267;background:#f2f1d9}
+.save-slot h3,.slot-confirm h3{margin:0}.slot-title span,.save-slot small{color:#6d6048;font-size:.82em}
+.save-slot p{margin:.4em 0 0}.save-slot small{margin:.4em 0 .2em}
+.save-slot .actions{justify-content:flex-start;margin-top:auto;padding-top:.65em}
+.save-slot .slot-restart{background:transparent;color:#74553c;border-color:#cbb08a}
+.slot-footer{justify-content:space-between}.slot-confirm{padding:.35em 0}.slot-confirm .danger{background:#88513c;color:#fff6df;border-color:#76442f}
+.import-confirm{margin-top:1em;border-top:1px solid #d1ba90;padding-top:.9em}
+@media(max-width:560px){.save-slots{grid-template-columns:1fr}.save-slot .actions button,.slot-footer button{min-height:42px}}
 .drawer{position:absolute;bottom:var(--safe-bottom);left:var(--safe-left);right:var(--safe-right);padding:.4em;background:#b88a54;z-index:3;font-size:clamp(12px,1.14cqw,17px)}
 .drawer .tabs{margin:0}.drawer-head{margin-bottom:.35em}.drawer-body{background:#fff2d0;border:1px solid #947347;border-radius:.45em;display:flex;align-items:center;gap:.45em;padding:.55em;overflow:auto;min-height:5.5em}
 .drawer-body .card{flex:none;min-width:7em;min-height:4.5em}.drawer-body .grade,.drawer-body>b{flex:none}.drawer-body .card img{width:2.9em}

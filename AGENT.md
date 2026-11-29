@@ -7,7 +7,6 @@
 - 进入游戏仓库后先执行 `git status --short --branch`。使用 Node.js 22.12 或更高版本，在 `web/` 中执行 `npm ci` 和 `npm run dev` 启动开发版。[运行与构建](web/README.md)
 - `web/src/game.ts` 协调输入、命中、动作和结算。角色与场景分别位于 `web/src/character/` 和 `web/src/render/`。工坊、背包和交易面板在 `web/src/ui/`。
 - `web/src/data/` 管理作物、设备和价格。`web/src/model/` 管理状态与规则，`web/src/automation/` 负责机队飞行、分种和返航。设备价格根据当前持有数量计算。
-- `web/src/storage/` 管理网页 JSON、本地存储和旧 Windows XML 导入。当前站点保留主档与备份。修改迁移逻辑时须覆盖 9、36、40、44 格存档及在途种子。
 - 游戏美术和声音位于 `assets/`、`web/public/`。资源入口在 `web/src/resources/`，音量与播放逻辑在 `web/src/audio/`。原声音制作工具位于 `tools/`。
 - 数值、设备解锁表和操作说明见[玩法手册](docs/玩法手册.md)。过往技术选型记录见[跨平台移植方案](docs/跨平台移植方案.md)。
 
@@ -29,6 +28,13 @@
 | 货架与通知 | [货架面板](web/src/ui/panels.ts) 从模型读取购买资格。锁定卡片置灰，悬浮或聚焦显示条件，触屏直接显示。设备解锁后显示限购数与当次报价，确认购买时复核余额和资格。HUD 在交易、钓鱼或田间动作结束后合并展示本次新解锁的物品。[购买确认](web/src/ui/workshop-purchase.ts) · [解锁弹窗](web/src/ui/unlock-notice.ts) |
 | v6 存档 | `unlockedCropMask` 和 `unlockedMachineMask` 永久记录资格，`lifetimeCashIncome` 记录销售额。网页 v5 和旧 Windows XML 载入时静默恢复已获得的种子、设备资格与机队，旧档未购首架采收机按新门槛判断。销售额从迁移后的第一笔粮站交易开始累计。[迁移规则](web/src/storage/validate.ts) · [XML 导入](web/src/storage/windows-xml.ts) |
 | 采收光标 | [手套图集](web/public/assets/art/farming/harvest-glove.png) 从左到右是张开和捏合。`harvestCursor` 为两帧设置同一指尖热点。成熟作物优先使用采收光标，按下后移出目标再松开可取消。[资源与热点](web/src/resources/assets.ts) |
+| 荒地与道具 | 点击未开垦地块优先打开「开垦新田」，底部工具栏保持收起。已开垦地块沿用播种、照料和采收逻辑。再次选中同一道具会放下道具。首次采收前的取消提示按存档位记录，帮助面板保留相同说明。[田间输入](web/src/game.ts) · [道具选择](web/src/ui/hud.ts) · [操作说明](web/src/ui/panels.ts) |
+
+## 多存档与兼容性
+
+- **本地键与恢复。** 1 号位沿用旧键 `canghai.farm.v1`，2–4 号位依次为 `canghai.farm.v1.slot2` 至 `canghai.farm.v1.slot4`。每个位有自己的 `.bak`。主档损坏时只尝试本位备份，两份均损坏时保留原数据，在界面标记「读取异常」。[存储实现](web/src/storage/save.ts)
+- **新增存档字段。** 在 `FarmState` 定义字段和新农场默认值，在 `validateState` 补齐旧档缺失的值。声音开关、音量和 `toolHintSeen` 随各自的农场保存。只有读取 1 号位的旧本地存档时才用原来的全局偏好作迁移默认值。游戏天数由 `farmDay` 统一计算。上次保存时间和最后选档顺序属于本地元数据 `storageSlot`，不随 JSON 导出。[状态定义](web/src/model/types.ts) · [读档校验](web/src/storage/validate.ts) · [农场日历](web/src/model/field-care.ts)
+- **切换与覆盖。** 从设置切档经过 `Game.switchSlot`。先保存当前可读农场，目标写入成功后才切换场景、角色动作、机队和声音。覆盖确认绑定弹窗打开时的目标版本，另一窗口修改目标后须重新核对。存储空间不足时留在原农场。导入也要核对当前目标位，切走后丢弃尚未完成的文件读取结果。[游戏切换](web/src/game.ts) · [存档管理面板](web/src/ui/save-slots.ts) · [文件导入](web/src/ui/hud.ts)
 
 ## 验证与交付
 
@@ -37,7 +43,8 @@
 | 验证内容 | 运行方式与检查点 |
 | --- | --- |
 | 成长、经济与存档 | `npm test` 编译测试模块并运行模型回归。解锁条件和 v5 迁移的针对性用例在 [progression.test.mjs](web/tests/progression.test.mjs) 与 [progression-saves.test.mjs](web/tests/progression-saves.test.mjs)。 |
-| 旧 Windows 存档与浏览器存储 | 完成 `npm test` 后运行 `node tests/browser-smoke.mjs`，可追加旧 XML 样本路径。 |
+| 四个存档位 | `npm test` 包含[存储回归](web/tests/slots.test.mjs)，覆盖旧单档和音量迁移、各位独立读写、损坏回退、跨窗口修改和配额失败。下方正式版操作回归会调用[存档界面用例](web/tests/save-slots.mjs)，检查新建、切换、刷新、覆盖确认、导入导出和竖屏操作。 |
+| 旧 Windows 存档与浏览器存储 | 完成 `npm test` 后运行 `node tests/browser-smoke.mjs`，可追加旧 XML 样本路径。改动迁移逻辑时核对 9、36、40、44 格布局及在途种子。 |
 | 正式版输入、弹窗与离线重开 | 依次运行 `npm run build`、`npm run preview`，在第二个终端用预览实际地址运行 `node tests/playthrough.mjs http://127.0.0.1:4173/`。脚本包含拖动播种、成熟采收、海钓、竖屏触摸、第 10 次采收解锁、第 8 块田多项解锁、购机确认和离线读档。 |
 
 修改田间提示或光标时检查缩放后的边缘、竖屏、按下和移开取消。修改购买流程时核对余额刚好够、不同持有数量下的报价、取消、连续点击和读档后的库存。正式网页输出在 `web/dist/`。从 `web/` 运行 `npm run package:desktop` 可生成使用同一份网页资源的离线桌面包。

@@ -21,6 +21,7 @@ async function start() {
     catch(error){ warning=error instanceof Error?error.message:'无法访问本地存档。'; }
     const game=new Game(document.querySelector<HTMLCanvasElement>('#world')!,assets,store,state);
     if(warning){game.tell(warning);game.saveError=true;game.saveIssue=warning;game.show('settings');}
+    else if(!state)game.save();
     loading.remove();
     if(import.meta.env.PROD && 'serviceWorker' in navigator) {
       void navigator.serviceWorker.register('./sw.js').catch(()=>{});

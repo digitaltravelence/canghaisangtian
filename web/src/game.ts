@@ -1,7 +1,7 @@
 import { Farm } from './model/farm.js';
 import type { CareKind, FarmState } from './model/types.js';
 import { CROPS } from './data/catalog.js';
-import { SaveStore } from './storage/save.js';
+import { SaveStore, type SlotSummary } from './storage/save.js';
 import { Fleet } from './automation/fleet.js';
 import { Assets } from './resources/assets.js';
 import { Player, type Point } from './character/player.js';
@@ -13,6 +13,7 @@ import { Hud } from './ui/hud.js';
 
 export type Scene = 'farm'|'harbor'|'house'|'fishing';
 export type Tool = 'hand'|'harvest'|'shovel'|'water'|'feed'|'seed';
+export type ManualTool = Exclude<Tool,'hand'|'harvest'>;
 export type Panel = ''|'tools'|'seeds'|'bag'|'machines'|'catches'|'settings'|'help'|'supply'|'grain'|'harbor'|'tech'|'seed-depot'|'cultivation'|'progress'|'expand'|'remove'|'bed';
 const trayPanels: Panel[] = ['tools','seeds','bag','machines'];
 const nowSeconds = () => Math.floor(Date.now()/1000);
@@ -68,7 +69,7 @@ export class Game {
     this.farm = new Farm(initial);
     this.fleet = this.createFleet();
     this.world = new World(canvas, assets);
-    this.sound = new Mixer(assets);
+    this.sound = new Mixer(assets,this.farm.state.settings,()=>this.save());
     this.rod = new Rod(sound => this.sound.play(sound), id => {
       if (!this.farm.addCatch(id)) return false;
       this.save(); return true;
@@ -94,20 +95,61 @@ export class Game {
     fleet.onHarvestNotice = message => {if(this.scene==='farm'&&!this.panel)this.tell(message);};
     return fleet;
   }
-  replace(state: FarmState) {
-    try { this.store.replace(state); } catch(error) {
-      this.saveError=true;this.saveIssue=error instanceof Error?error.message:'无法保存导入的农场。';this.tell(this.saveIssue);return;
-    }
-    this.farm = new Farm(state); this.fleet = this.createFleet();
-    this.ui.resetUnlockNotice();
-    this.manual = -1; this.walkingPlot = -1; this.scene = 'farm'; this.rod.reset(); this.panel=''; this.tool='hand';
-    this.activePlot=-1; this.hover={kind:'none'}; this.cancelGesture();
-    this.player.reset({x:1040,y:493}); this.save(); this.tell('农场存档已载入。');
+  private enterFarm(state:FarmState) {
+    this.farm=new Farm(state);
+    this.fleet=this.createFleet();
+    this.flightSaveDue=0;
+    this.travelTime=0;this.switching=false;
+    this.manual=-1;this.walkingPlot=-1;this.removeStamp='';
+    this.scene='farm';this.panel='';this.returnPanel='';this.activePlot=-1;
+    this.tool='hand';this.seed=0;this.premium=false;
+    this.cancelGesture();
+    this.player.reset({x:1040,y:493});
+    this.rod.reset();
+    this.world.resetView();
+    this.setHover(undefined);
+    this.now=nowSeconds();this.previousFrame=0;
+    this.saveError=false;this.saveIssue='';
+    this.sound.useSettings(state.settings);
+    this.ui.resetForFarm();
+    this.revision++;
   }
-  save() {
-    try { this.store.save(this.farm.state); this.saveError=false;this.saveIssue=''; }
-    catch(error) { this.saveError=true;this.saveIssue=error instanceof Error?error.message:'可以在设置中导出当前农场。'; }
-    this.flightSaveDue=0; this.revision++;
+  replace(state:FarmState):boolean {
+    if(!this.store.activeDamaged && !this.save())return false;
+    try {this.store.replace(state);}
+    catch(error){this.reportSaveError(error);return false;}
+    this.enterFarm(state);
+    this.tell('农场已载入存档位 '+this.store.activeSlot+'。');
+    return true;
+  }
+  switchSlot(id:number,mode:'load'|'create'|'overwrite',expected?:SlotSummary):boolean {
+    if(this.busy)return false;
+    const previous=this.store.activeSlot, damaged=this.store.activeDamaged;
+    if(!damaged && !this.save())return false;
+    let next:FarmState;
+    try {next=this.store.activate(id,mode,expected);}
+    catch(error){
+      const message=error instanceof Error?error.message:'无法打开这个存档位。';
+      if(this.saveError)this.saveIssue=message;
+      this.tell(message);return false;
+    }
+    this.enterFarm(next);
+    if(damaged && previous!==id)this.tell('已保留受损的存档位 '+previous+'，已进入存档位 '+id+'。');
+    else if(previous===id && mode==='overwrite')this.tell('存档位 '+id+' 已重新开局。');
+    else this.tell('存档位 '+previous+' 的进度已保存，已进入存档位 '+id+'。');
+    return true;
+  }
+  private reportSaveError(error:unknown) {
+    this.saveError=true;
+    this.saveIssue=error instanceof Error?error.message:'可以在设置中导出当前农场。';
+    this.revision++;
+  }
+  save(touch=false):boolean {
+    this.flightSaveDue=0;
+    try {this.store.save(this.farm.state,touch);}
+    catch(error){this.reportSaveError(error);return false;}
+    this.saveError=false;this.saveIssue='';this.revision++;
+    return true;
   }
   tell(text:string) { this.message=text;this.messageUntil=this.time+3.4;this.revision++; }
   stop() {
@@ -118,7 +160,7 @@ export class Game {
   show(panel:Panel, plot=-1) {
     if(this.busy)return;
     this.stop();this.cancelGesture();
-    if(trayPanels.includes(panel) && this.tool!=='harvest')this.tool='hand';
+    if((panel==='bag'||panel==='machines') && this.tool!=='harvest')this.tool='hand';
     if(panel==='settings')this.returnPanel=this.panel;
     this.panel=panel; this.activePlot=plot; this.revision++;
     this.ui?.opened(panel);
@@ -136,6 +178,7 @@ export class Game {
     if(this.busy)return;
     this.show('');this.tool=tool;this.seed=seed;this.premium=premium;
     this.messageUntil=0;this.revision++;
+    this.setHover(this.hoverPoint);
   }
   travel() {
     if(this.busy || this.scene==='fishing')return;
@@ -214,7 +257,7 @@ export class Game {
     }else if(this.scene==='farm' && !this.panel && this.tool==='harvest'){
       cursor=this.assets.harvestCursor(false);
     }
-    if(!ripe && this.scene==='farm' && ['seed','water','feed','shovel'].includes(this.tool)){
+    if(!ripe && this.scene==='farm' && !this.panel && ['seed','water','feed','shovel'].includes(this.tool)){
       cursor=this.assets.cursor(this.tool==='seed'?(this.premium?'premium':'seed'):'tool',
         this.tool==='seed'?this.seed:this.tool==='water'?2:this.tool==='feed'?3:0);
     }
@@ -259,6 +302,7 @@ export class Game {
   }
   private field(i:number,bubble:boolean) {
     const f=this.farm,p=f.state.plots[i];
+    if(!p.opened){this.show('expand',i);return;}
     if(p.careExecuting){this.tell('这块田正在照料中。');return;}
     if(this.ripe(i)){
       this.equip('harvest');const stamp=this.stamp(i);this.walkingPlot=i;
@@ -271,19 +315,17 @@ export class Game {
         this.tell(loss?'实收 '+amount+' 份 · '+loss:first?'第一茬入袋了！到粮站卖粮换现钱，补好种子后就能攒钱扩地。':'实收 '+amount+' 份'+CROPS[crop].name+'。');
       });return;
     }
-    if(this.tray){this.show(!p.opened?'tools':p.cropId<0?'seeds':'tools',i);return;}
+    if(this.tray){this.show(p.cropId<0?'seeds':'tools',i);return;}
     if(!bubble && this.tool==='feed' && p.fertilized){this.tell('这茬作物已施肥。');return;}
     if(p.careAlert!=='none'&&(bubble || this.tool!=='shovel' && (p.careAlert!=='water'||['hand','harvest','water'].includes(this.tool)))){
       this.care(i,p.careAlert);return;
     }
     if(this.tool==='shovel'){
-      if(!p.opened){if(!f.nextPlotCost)this.till(i);else this.show('expand',i);}
-      else if(p.cropId>=0){this.removeStamp=this.stamp(i);this.show('remove',i);}
+      if(p.cropId>=0){this.removeStamp=this.stamp(i);this.show('remove',i);}
       else this.tell('这格已开垦，可以播种。');return;
     }
     if(this.tool==='seed'){
-      if(!p.opened)this.tell('请先用铲子开垦这格。');
-      else if(p.cropId>=0)this.tell('这格已经种了'+CROPS[p.cropId].name+'。');
+      if(p.cropId>=0)this.tell('这格已经种了'+CROPS[p.cropId].name+'。');
       else if((this.premium?f.state.premiumSeeds:f.state.seeds)[this.seed]===0)this.tell('种子用完了，可去种子铺补货。');
       else this.sow(i);return;
     }
@@ -296,12 +338,14 @@ export class Game {
       });return;
     }
     if(this.tool==='water'){this.tell('水滴气泡出现时才能浇水。');return;}
-    this.show(p.opened&&p.cropId<0?'seeds':'tools',i);
+    this.show(p.cropId<0?'seeds':'tools',i);
     this.player.walkTo(approachPlot(i,this.player.x));
   }
-  till(i:number){
+  till(){
+    const i=this.activePlot;
+    if(this.panel!=='expand'||i<0)return;
     if(!this.farm.till(i)){this.tell('现钱不足，暂时无法开垦。');return;}
-    this.equip('shovel');this.player.walkTo(approachPlot(i,this.player.x));
+    this.close();this.player.walkTo(approachPlot(i,this.player.x));
     this.player.notice(bed(i),'已开垦');this.sound.play('till');this.save();this.tell('田地已开垦，可以播种。');
   }
   remove(){
@@ -350,7 +394,7 @@ export class Game {
     else if(key==='t'||e.code==='Space'){e.preventDefault();this.travel();}
     else if(this.scene==='farm'){
       if(key==='1')this.show('tools',this.activePlot);if(key==='2')this.show('seeds',this.activePlot);
-      if(key==='3')this.equip('feed');if(key==='w')this.equip('water');
+      if(key==='3')this.ui.selectTool('feed');if(key==='w')this.ui.selectTool('water');
     }
   }
 }

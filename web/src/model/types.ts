@@ -41,8 +41,19 @@ export interface SeedFlight {
   groundY: number;
   height: number;
 }
+export interface FarmSettings {
+  music: number;
+  effects: number;
+  musicOn: boolean;
+  effectsOn: boolean;
+  toolHintSeen: boolean;
+}
+export function defaultSettings(): FarmSettings {
+  return { music:100, effects:100, musicOn:true, effectsOn:true, toolHintSeen:false };
+}
 export interface FarmState {
   saveVersion: 6;
+  settings: FarmSettings;
   lifetimeCashIncome: number;
   unlockedCropMask: number;
   unlockedMachineMask: number;
@@ -89,7 +100,7 @@ export const emptyFlight = (): SeedFlight => ({cargo:[], targetPlot:-1, returnin
 export const lotCount = (lots: readonly WarehouseLot[]): number => lots.reduce((n,l)=>n+l.quantity,0);
 export function newState(now = Math.floor(Date.now()/1000)): FarmState {
   return {
-    saveVersion:6, lifetimeCashIncome:0, unlockedCropMask:1, unlockedMachineMask:0,
+    saveVersion:6, settings:defaultSettings(), lifetimeCashIncome:0, unlockedCropMask:1, unlockedMachineMask:0,
     beginning:now, timeBonus:0, cash:40, starCredits:0, fertilizer:2,
     harvestCount:0, hasHarvested:false, hasTraveled:false, legacyCropMask:0, legacySeedCatalog:false,
     hasChasedBird:false, hasClearedPests:false, careLessons:0, seeds:[5,0,0,0,0], stock:[0,0,0,0,0],
