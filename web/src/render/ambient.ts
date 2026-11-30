@@ -2,6 +2,11 @@ import type { Assets } from '../resources/assets.js';
 import {context,surface} from '../resources/assets.js';
 import {clamp,ease,ellipse} from './drawing.js';
 import { polygon } from './terrain.js';
+import type {Foliage} from './foliage.js';
+const blossoms=[
+  [['daisy-left',46,593],['daisy-high',91,567],['daisy-right',120,610]],
+  [['pink-left',1216,428],['pink-high',1249,404],['pink-edge',1275,413]],
+] as const;
 const roomWindow=polygon([110,139,329,156,332,179,340,202,347,220,84,220,99,181]);
 const farWing=new Path2D('M1 0 Q-2 -5 0 -7 Q4 -10 6 -10 Q3 -5 2 1 Z');
 const birdBody=new Path2D('M-8 1 Q-3 1 0 0 Q4 -1 5 -2 Q7 -3 8 0 Q4 4 -3 3 L-8 4 Z');
@@ -42,14 +47,15 @@ export class Ambient {
     }
     g.restore();
   }
-  farm(g:CanvasRenderingContext2D,t:number):void{
+  farm(g:CanvasRenderingContext2D,t:number,foliage:Foliage):void{
     this.flock(g,t);
-    const flowers=[[[46,593],[91,567],[120,610]],[[1216,428],[1249,404],[1249,427]]];
     for(let i=0;i<2;i++){
       const c=t+(i===0?2.1:6.7),hop=Math.floor(c/9.2),age=c%9.2;
-      const s=flowers[i][hop%3],e=flowers[i][(hop+1)%3],u=ease(age/5.4),arc=Math.sin(Math.PI*u);
-      const x=s[0]+(e[0]-s[0])*u+2.2*arc*Math.sin(2*Math.PI*u);
-      const y=s[1]+(e[1]-s[1])*u-13*arc-2.2*arc*Math.sin(4*Math.PI*u);
+      const start=blossoms[i][hop%3],end=blossoms[i][(hop+1)%3];
+      const s=foliage.blossom(start[0],start[1],start[2]),e=foliage.blossom(end[0],end[1],end[2]);
+      const u=ease(age/5.4),arc=Math.sin(Math.PI*u);
+      const x=s.x+(e.x-s.x)*u+2.2*arc*Math.sin(2*Math.PI*u);
+      const y=s.y+(e.y-s.y)*u-13*arc-2.2*arc*Math.sin(4*Math.PI*u);
       const wing=age>=5.4?.23+.13*(1+Math.cos(t*1.65+i)):.28+.72*Math.abs(Math.sin(t*9.4+i));
       g.save();g.translate(x,y);g.rotate(-.32);g.fillStyle=i===0?'#6db0ca':'#e0993d';
       for(const side of [-1,1]){g.beginPath();g.ellipse(side*1.8*wing,-1,2.5*wing,2.8,side*.5,0,Math.PI*2);g.fill();}

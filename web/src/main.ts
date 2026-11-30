@@ -23,7 +23,7 @@ async function start() {
     if(warning){game.tell(warning);game.saveError=true;game.saveIssue=warning;game.show('settings');}
     else if(!state)game.save();
     loading.remove();
-    if(import.meta.env.PROD && 'serviceWorker' in navigator) {
+    if(import.meta.env.PROD && !document.querySelector('meta[name="canghai-desktop"]') && 'serviceWorker' in navigator) {
       void navigator.serviceWorker.register('./sw.js').catch(()=>{});
     }
   } catch(error) {

@@ -5,8 +5,10 @@ const artwork: Record<string, string[]> = {
   farming: ['farmer', 'items', 'spade', 'watering-can', 'soil', 'turf', 'plants', 'garden-crops', 'harvest-glove'],
   automation: ['seed-depot', 'seed-cradle', 'seed-bay-deck', 'field-fleet'],
   fishing: ['fishing-bay', 'fishing-skiff', 'fishing-catches'],
-  'scene-motion': ['clear-sky', 'farm-motion', 'house-motion', 'harbor-motion', 'window-valley',
-    'flight-window', 'window-flowers', 'trailing-vine', 'curtain-left', 'curtain-right', 'mill-blades'],
+  'scene-motion': ['clear-sky', 'farm-open-sky', 'farm-sky-window', 'farm-clouds', 'farm-shadow-field',
+    'house-motion', 'harbor-motion', 'window-valley',
+    'flight-window', 'window-flowers', 'trailing-vine', 'curtain-left', 'curtain-right', 'mill-blades',
+    'farm-plant-underlay', 'farm-plant-parts'],
 };
 export type IconKind = 'tool' | 'seed' | 'premium' | 'crop' | 'machine' | 'catch';
 export function surface(width: number, height: number): HTMLCanvasElement {

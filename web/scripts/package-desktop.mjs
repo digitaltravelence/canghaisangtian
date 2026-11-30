@@ -52,7 +52,13 @@ if (!existsSync(folder)) {
     for (const name of names) {
       const target = join(stage,'game',name);
       await mkdir(dirname(target), {recursive:true});
-      await cp(join(dist,name),target);
+      if (name === 'index.html') {
+        const html = await readFile(join(dist,name),'utf8');
+        const desktopHtml = html.replace('</title>', ' · 本地版 ' + id.slice(0,8) + '</title>\n  <meta name="canghai-desktop" content="' + id + '"/>');
+        await writeFile(target,desktopHtml,'utf8');
+      } else {
+        await cp(join(dist,name),target);
+      }
     }
     const launcher = join(stage,'沧海桑田.exe');
     run(compiler, ['/nologo','/target:winexe','/optimize+','/platform:anycpu','/codepage:65001',

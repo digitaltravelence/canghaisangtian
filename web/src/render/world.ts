@@ -6,6 +6,8 @@ import { Assets,context,surface } from '../resources/assets.js';
 import { W,H,bed,walkable,boatHull,rect,groundAt,shopOutlines,type Scene,type WorldHit,type Building } from './terrain.js';
 import {FieldLayer,grassGrid,cellOutline} from './field.js';
 import {Ambient} from './ambient.js';
+import {Foliage} from './foliage.js';
+import {FarmWeather} from './farm-weather.js';
 import {Motion} from './motion.js';
 import {FarmDoor} from './door.js';
 import {FieldNotice} from './field-notice.js';
@@ -29,6 +31,9 @@ export class World {
   private readonly hitContext=context(surface(1,1));
   private readonly field:FieldLayer;
   private readonly ambient:Ambient;
+  private readonly foliage:Foliage;
+  private readonly weather:FarmWeather;
+  private farmWind=false;
   private readonly machines:FleetPainter;
   private readonly door:FarmDoor;
   private readonly notice=new FieldNotice();
@@ -48,15 +53,21 @@ export class World {
 
   constructor(private readonly canvas:HTMLCanvasElement,private readonly assets:Assets){
     this.g=context(canvas);this.field=new FieldLayer(assets);this.ambient=new Ambient(assets);this.machines=new FleetPainter(assets);
+    this.foliage=new Foliage(assets);
     for(const scene of ['farm','house','harbor'] as const){
       const map=surface(W,H);const g=context(map);
       g.imageSmoothingQuality='high';
       g.drawImage(assets.image(scene==='harbor'?'port':scene),0,0,W,H);
-      if(scene==='farm'){grassGrid(g,assets.image('turf'));g.drawImage(assets.image('clear-sky'),0,0);}
+      if(scene==='farm'){
+        g.drawImage(assets.image('farm-plant-underlay'),0,0);
+        grassGrid(g,assets.image('turf'));g.drawImage(assets.image('clear-sky'),0,0);
+        g.drawImage(assets.image('farm-open-sky'),0,0);
+      }
       if(scene==='house')g.drawImage(assets.image('window-valley'),181,188);
       if(scene==='harbor'){const blades=assets.image('mill-blades');g.drawImage(blades,0,0,blades.width/2,blades.height,764,56,blades.width/2,blades.height);}
       this.maps.set(scene,map);
     }
+    this.weather=new FarmWeather(assets,this.maps.get('farm')!);
     this.door=new FarmDoor(this.maps.get('farm')!,this.maps.get('house')!);
     for(const scene of ['farm','house','harbor','fishing'] as const){
       const soft=surface(32,18);
@@ -115,8 +126,9 @@ export class World {
     this.nearCenter={x:scene==='fishing'?497:scene==='farm'&&player.x>950?920:player.x,y:H/2};
     this.resetView();
     const map=this.maps.get(scene);
-    if(map&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-      this.motion=new Motion(map,this.assets.image(scene==='harbor'?'harbor-motion':scene+'-motion'));
+    const motionEnabled=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.farmWind=scene==='farm'&&motionEnabled;
+    if(map&&scene!=='farm'&&motionEnabled)this.motion=new Motion(map,this.assets.image(scene+'-motion'));
   }
   private boatDrift():Point {
     const t=this.motion?.time??0;
@@ -152,7 +164,9 @@ export class World {
       const base=this.maps.get(f.scene)!;
       if(this.motion)this.motion.draw(g,base,f.time);else g.drawImage(base,0,0);
       if(f.scene==='farm'){
-        this.ambient.farm(g,f.time);
+        this.weather.draw(g,f.time,this.farmWind);
+        this.foliage.draw(g,f.time,this.farmWind);
+        this.ambient.farm(g,f.time,this.foliage);
         if(f.player.entranceAge>=0)this.door.draw(g,f.player.entranceAge);
         this.field.update(f.farm,f.now,f.time,f.fleet);this.field.ground(g);
         if(!f.panelOpen && f.hover?.kind==='plot' && (f.tool==='shovel'||f.tool==='seed')) cellOutline(g,f.hover.index);

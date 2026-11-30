@@ -15,6 +15,7 @@ internal sealed class LocalFiles : IDisposable
     readonly Thread worker;
     volatile bool disposed;
     public readonly string Origin;
+    public readonly string StartUrl;
 
     public LocalFiles(string directory, int port)
     {
@@ -29,6 +30,7 @@ internal sealed class LocalFiles : IDisposable
         listener.ExclusiveAddressUse = true;
         listener.Start(32);
         Origin = "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port;
+        StartUrl = "http://localhost:" + ((IPEndPoint)listener.LocalEndpoint).Port + "/desktop-launch";
         worker = new Thread(Listen) { IsBackground = true };
         worker.Start();
     }
@@ -79,7 +81,6 @@ internal sealed class LocalFiles : IDisposable
         if (lines == null) return;
         string[] request = lines[0].Split(' ');
         if (request.Length != 3) { Reply(stream, "400 Bad Request", 0, ""); return; }
-        if (request[0] != "GET" && request[0] != "HEAD") { Reply(stream, "405 Method Not Allowed", 0, "Allow: GET, HEAD\r\n"); return; }
         string host = "", range = "";
         for (int i = 1; i < lines.Length; i++)
         {
@@ -90,6 +91,30 @@ internal sealed class LocalFiles : IDisposable
             if (key.Equals("Range", StringComparison.OrdinalIgnoreCase)) range = lines[i].Substring(split+1).Trim();
         }
         string path = request[1].Split('?')[0], file;
+        // A legacy worker owns every GET navigation on Origin. Start outside
+        // its scope and POST back to the original origin that owns the saves.
+        if (request[0] == "GET" && "http://" + host + path == StartUrl)
+        {
+            Html(stream, "<form method='post' action='" + Origin + "/desktop-start'></form><script>document.forms[0].submit()</script>");
+            return;
+        }
+        if (request[0] == "POST" && "http://" + host == Origin && path == "/desktop-start")
+        {
+            Html(stream, @"<script>(async()=>{
+                const scope=location.origin+'/';
+                if ('serviceWorker' in navigator) {
+                    const reg=await navigator.serviceWorker.getRegistration(scope);
+                    if (reg && reg.scope===scope) await reg.unregister();
+                }
+                if ('caches' in window) {
+                    const old=(await caches.keys()).filter(k=>k.startsWith('canghai-farm:'+scope+':'));
+                    await Promise.all(old.map(k=>caches.delete(k)));
+                }
+                location.replace('/?desktop=1');
+            })().catch(()=>{document.body.textContent='游戏更新未完成，请关闭这个窗口再打开。'})</script>");
+            return;
+        }
+        if (request[0] != "GET" && request[0] != "HEAD") { Reply(stream, "405 Method Not Allowed", 0, "Allow: GET, HEAD\r\n"); return; }
         if ("http://" + host != Origin || !files.TryGetValue(path, out file))
         { Reply(stream, "404 Not Found", 0, ""); return; }
         using (var src = File.OpenRead(file))
@@ -113,6 +138,12 @@ internal sealed class LocalFiles : IDisposable
                 remaining -= read;
             }
         }
+    }
+    static void Html(NetworkStream stream, string body)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>正在打开沧海桑田</title><body>" + body);
+        Reply(stream, "200 OK", bytes.Length, "Content-Type: text/html; charset=utf-8\r\n");
+        stream.Write(bytes, 0, bytes.Length);
     }
     static bool ParseRange(string text, long length, out long start, out long end)
     {
