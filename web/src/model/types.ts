@@ -42,6 +42,8 @@ export interface SeedFlight {
   height: number;
 }
 export interface FarmSettings {
+  master: number;
+  masterOn: boolean;
   music: number;
   effects: number;
   musicOn: boolean;
@@ -49,7 +51,7 @@ export interface FarmSettings {
   toolHintSeen: boolean;
 }
 export function defaultSettings(): FarmSettings {
-  return { music:100, effects:100, musicOn:true, effectsOn:true, toolHintSeen:false };
+  return { master:100, masterOn:true, music:100, effects:100, musicOn:true, effectsOn:true, toolHintSeen:false };
 }
 export interface FarmState {
   saveVersion: 6;

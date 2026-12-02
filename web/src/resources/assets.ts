@@ -1,12 +1,20 @@
 import { atlasFrames } from './atlas.js';
 
+export const actionSounds = [
+  'till', 'sow', 'water', 'fertilize', 'reap', 'pick', 'uproot', 'pest', 'bird',
+  'harvest-reward', 'ui-click', 'unlock', 'trade', 'purchase', 'travel',
+  'deposit', 'incubate', 'collect-seeds', 'sleep', 'cast', 'float-splash', 'bite', 'fish-catch',
+] as const;
+export type ActionSound = typeof actionSounds[number];
+export type AudioClip = ActionSound | 'pasture' | 'drone-flight';
+
 const artwork: Record<string, string[]> = {
   scenes: ['farm', 'house', 'port'],
-  farming: ['farmer', 'items', 'spade', 'watering-can', 'soil', 'turf', 'plants', 'garden-crops', 'harvest-glove'],
+  farming: ['farmer', 'items', 'spade', 'watering-can', 'soil', 'turf', 'plants', 'ripe-wheat', 'garden-crops', 'harvest-glove'],
   automation: ['seed-depot', 'seed-cradle', 'seed-bay-deck', 'field-fleet'],
   fishing: ['fishing-bay', 'fishing-skiff', 'fishing-catches'],
   'scene-motion': ['clear-sky', 'farm-open-sky', 'farm-sky-window', 'farm-clouds', 'farm-shadow-field',
-    'house-motion', 'harbor-motion', 'window-valley',
+    'harbor-motion', 'window-valley', 'room-sky',
     'flight-window', 'window-flowers', 'trailing-vine', 'curtain-left', 'curtain-right', 'mill-blades',
     'farm-plant-underlay', 'farm-plant-parts'],
 };
@@ -85,15 +93,15 @@ export class Assets {
   private readonly sheets = new Map<string, HTMLCanvasElement[]>();
   private readonly masks = new WeakMap<HTMLCanvasElement, Uint8ClampedArray>();
   private readonly uri = new Map<string, string>();
-  private readonly audioFiles = new Map<string, Promise<ArrayBuffer>>();
+  private readonly audioFiles = new Map<AudioClip, Promise<ArrayBuffer>>();
   private loading?: Promise<void>;
   private seeds: HTMLCanvasElement[][] = [];
   private tools: HTMLCanvasElement[] = [];
   private catches: HTMLCanvasElement[] = [];
   constructor(private readonly base = './assets/') {}
   private path(file: string): string { return this.base.replace(/\/?$/, '/') + file; }
-  audioUrl(name: string): string { return this.path('audio/' + name + '.wav'); }
-  audioBytes(name: string): Promise<ArrayBuffer> {
+  audioUrl(name: AudioClip): string { return this.path('audio/' + name + '.wav'); }
+  audioBytes(name: AudioClip): Promise<ArrayBuffer> {
     let entry = this.audioFiles.get(name);
     if (!entry) {
       entry = fetch(this.audioUrl(name)).then(response => {
@@ -137,6 +145,7 @@ export class Assets {
   }
   private frame(name: string, i: number): HTMLCanvasElement { return this.sheets.get(name)![i]; }
   plant(id: number, stage: number) { return id < 3 ? this.frame('plants',id*3+stage) : this.frame('garden-crops',(id-3)*3+stage); }
+  ripeWheat(row: number) { return this.frame('ripe-wheat',row); }
   farmer(back: boolean, pose: number) { return this.frame('farmer',(back ? 3 : 0) + pose); }
   machine(id: number) { return this.frame('field-fleet',id); }
   get soil() { return this.frame('soil',0); }

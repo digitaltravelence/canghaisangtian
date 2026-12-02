@@ -17,9 +17,11 @@ function readSettings(value:unknown, legacy:unknown):FarmSettings {
   if(value!==undefined)requireValue(record(value),'设置');
   const source=value??legacy;
   if(!record(source))return settings;
-  for(const channel of ['music','effects'] as const){
+  for(const channel of ['master','music','effects'] as const){
     const volume=source[channel];
     const enabledKey=`${channel}On` as const, enabled=source[enabledKey];
+    // Earlier v6 farms had only the two individual channels.
+    if(channel==='master' && volume===undefined && enabled===undefined)continue;
     if(value!==undefined){
       requireValue(typeof volume==='number'&&Number.isFinite(volume)&&volume>=0&&volume<=100,channel);
       requireValue(typeof enabled==='boolean',enabledKey);

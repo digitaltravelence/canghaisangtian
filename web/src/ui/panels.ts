@@ -201,9 +201,14 @@ export function panelMarkup(g:Game,s:PanelState) {
     case 'bed':body='<p>睡到次日清晨。田间作物按实际时间生长。</p>'+button('休息到明天','sleep','primary');break;
     case 'settings':{
       const p=g.sound.preferences;
-      body=(['music','effects'] as const).map(ch=>`<div class="volume"><b>${ch==='music'?'背景音乐':'交互音效'}</b>
-        <input aria-label="${ch==='music'?'配乐':'音效'}音量" type="range" data-range="${ch}" min="0" max="100" value="${p[ch]}">
-        <output id="v-${ch}">${p[ch]}%</output>${button(p[ch+'On' as 'musicOn'|'effectsOn']?'开启':'静音','mute-'+ch)}</div>`).join('')+
+      const labels={master:'总音量',music:'背景音乐',effects:'动作音效'};
+      body=(['master','music','effects'] as const).map(ch=>{
+        const on=p[`${ch}On`];
+        return `<div class="volume"><label for="volume-${ch}">${labels[ch]}</label>
+          <input id="volume-${ch}" type="range" data-range="${ch}" min="0" max="100" value="${p[ch]}">
+          <output id="v-${ch}" for="volume-${ch}">${p[ch]}%</output>
+          <button type="button" data-action="mute-${ch}" aria-label="${labels[ch]}开关" aria-pressed="${on}">${on?'开启':'静音'}</button></div>`;
+      }).join('')+
         `<div class="settings-slots"><b>当前农场 · 存档位 ${g.store.activeSlot}</b>${button('存档管理','manage-slots','primary')}</div>
         <div class="actions">${button('导出农场存档','export')}${button('导入存档','import')}<input type="file" id="save-file" accept=".json,.xml,.bak" hidden></div>`;
       if(s.pendingImport){

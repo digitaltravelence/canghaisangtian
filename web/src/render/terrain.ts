@@ -13,11 +13,6 @@ export function groundAt(point:Point):number {
   const row=(point.y-309)/51,column=(point.x-152+row*30)/84;
   return row<0||row>4||column<0||column>9 ? -1 : Math.min(8,Math.floor(column))+9*Math.min(3,Math.floor(row));
 }
-export const sites=Array.from({length:108},(_,i)=>{
-  const plot=Math.floor(i/3),tuft=i%3;
-  return {plot,tuft,root:fieldPoint(plot%9+[.24,.74,.49][tuft],Math.floor(plot/9)+(tuft===2?.74:.43))};
-}).sort((a,b)=>a.root.y-b.root.y || a.root.x-b.root.x);
-
 const doors:Record<Building,Point> = {
   home:{x:303,y:236},supply:{x:542,y:280},grain:{x:865,y:287},leaveHouse:{x:880,y:402},bed:{x:943,y:481},
   harbor:{x:342,y:344},tech:{x:1016,y:347},'fishing-boat':{x:1120,y:500},'seed-depot':{x:977,y:604},cultivation:{x:951,y:477}

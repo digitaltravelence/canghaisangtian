@@ -1,6 +1,6 @@
 # 沧海桑田 · 网页版
 
-在现代山村开田、种菜、养护作物，带着收成穿越到未来码头换星元。星元可以买无人机和育种设备。船上的海钓独立于田间作业，回到岸上可以继续卖鱼、交货或收粮。网页版以严格模式 TypeScript 和 Canvas 2D 实现，沿用 Windows 原版的地图、角色、作物、设备、音乐和音效。[完整玩法与数值表](../docs/玩法手册.md)
+在现代山村开田、种菜、养护作物，带着收成穿越到未来码头换星元。星元可以买无人机和育种设备。船上的海钓独立于田间作业，回到岸上可以继续卖鱼、交货或收粮。网页版以严格模式 TypeScript 和 Canvas 2D 实现，沿用 Windows 原版的地图、角色、作物和设备美术，搭配为网页版创作的田园配乐与动作拟音。[完整玩法与数值表](../docs/玩法手册.md)
 
 ## 在本机游玩
 
@@ -62,13 +62,15 @@ npm run package:desktop
 | `src/model` | 农田、经济、灾害、解锁、育种与种仓的规则与状态 |
 | `src/automation` | 六类无人机的目标分配、飞行、作业、顺序落种与机队绘制 |
 | `src/render`、`src/character` | 场景、地块、前后遮挡、环境动画、人物移动与照料动作 |
-| `src/resources`、`src/audio` | 共用素材管理、图集裁切、图像与声音缓存、双通道音量 |
+| `src/resources`、`src/audio` | 共用素材管理、图集裁切、图像与声音缓存、总音量以及配乐和动作音效的分轨控制 |
 | `src/input`、`src/ui`、`src/fishing` | 鼠标与触屏、界面、交易数量选择、钓鱼状态机 |
 | `src/storage` | 本地持久化接口、备份、格式校验、Windows XML 转换 |
 | `src/game.ts`、`src/main.ts` | 游戏时钟、场景协调、输入优先级和应用启动 |
 | `tests`、`desktop`、`scripts` | 回归用例、Windows 启动器和离线发行工具 |
 
 场景、角色、原有农具与音频由 Vite 从上一级的 `assets/` 目录读取。网页静态资源放在 `public/`，其中的[采收手套图集](public/assets/art/farming/harvest-glove.png)依次为张开和捏合两帧。场景采用 1280 × 720 的逻辑坐标。相机统一处理画面和输入坐标，按显示像素比调整缓冲区。田间提示按屏幕上的实际字体量宽和换行。静态地形和图集预处理后复用，环境动画使用可用的后台 Worker，打开模态界面会降低背后场景的绘制频率。
+
+配乐和动作音效均已随仓库提供，可直接构建。只改配乐时，在安装了 NumPy 的 Python 3 环境中从仓库根目录运行 `python tools/pastoral_score.py`。脚本按乐谱读取 `tools/score_samples/` 里的真实乐器录音，渲染为游戏离线播放的 `assets/audio/pasture.wav`。要同时重建动作拟音，再使用 `python tools/generate_audio.py`。[配乐脚本](../tools/pastoral_score.py) · [拟音脚本](../tools/farm_foley.py)
 
 ## 验证
 

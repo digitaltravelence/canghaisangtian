@@ -20,10 +20,14 @@ const cloudBands=[
     {shape:2,offset:-11,y:7,w:194,h:55,alpha:.91}]}
 ] as const;
 
+function cloudTravel(band:number,time:number){
+  return time*cloudBands[band].speed;
+}
+
 export function cloudPass(time:number){
-  return cloudBands.flatMap(({speed,spacing,origin,clouds},band)=>{
+  return cloudBands.flatMap(({spacing,origin,clouds},band)=>{
     const result=[];
-    const drift=origin+time*speed;
+    const drift=origin+cloudTravel(band,time);
     const first=Math.floor((-drift-216)/spacing);
     const last=Math.ceil((1280-drift+22)/spacing);
     for(let slot=first;slot<=last;slot++){
@@ -33,6 +37,50 @@ export function cloudPass(time:number){
     }
     return result;
   });
+}
+
+export class WindowClouds {
+  private readonly atlas:HTMLImageElement;
+  private readonly sky:HTMLCanvasElement;
+  private readonly brush:CanvasRenderingContext2D;
+  private readonly layers:CanvasPattern[];
+  private firstVisit?:number;
+
+  constructor(assets:Assets){
+    this.atlas=assets.image('room-sky');
+    // Four atlas rows: clear sky, distant clouds, near clouds, window mask.
+    const width=this.atlas.width,height=this.atlas.height/4;
+    this.sky=surface(width/2,height);
+    this.brush=context(this.sky);
+    this.layers=cloudBands.map((_,band)=>{
+      const tile=surface(width,height);
+      context(tile).drawImage(this.atlas,0,(band+1)*height,width,height,0,0,width,height);
+      return this.brush.createPattern(tile,'repeat-x')!;
+    });
+  }
+
+  draw(g:CanvasRenderingContext2D,time:number){
+    this.firstVisit??=time;
+    const elapsed=time-this.firstVisit;
+    if(elapsed<=0)return;
+    const {width,height}=this.sky,brush=this.brush;
+    brush.drawImage(this.atlas,0,0,width,height,0,0,width,height);
+    for(const [band,layer] of this.layers.entries()){
+      const shift=cloudTravel(band,elapsed)%this.atlas.width;
+      brush.save();
+      brush.translate(shift,0);
+      brush.fillStyle=layer;
+      brush.fillRect(-shift,0,width,height);
+      brush.restore();
+    }
+    brush.globalCompositeOperation='destination-in';
+    brush.drawImage(this.atlas,0,3*height,width,height,0,0,width,height);
+    brush.globalCompositeOperation='source-over';
+    g.save();
+    g.globalAlpha*=Math.min(1,elapsed/.8);
+    g.drawImage(this.sky,72,128);
+    g.restore();
+  }
 }
 
 const shadowLeft=420,shadowTop=300;

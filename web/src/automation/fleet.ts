@@ -4,14 +4,14 @@ import { bed, fieldPoint, type Point } from './geometry.js';
 import { CRUISE, Drone, FEED, FLIGHT_MODELS, HARVEST, LIFT, LOWER, SEED, smoothFlight, squaredDistance } from './drone.js';
 import { SeederController } from './seeders.js';
 
-export type DroneSound = 'sow' | 'reap' | 'fertilize' | 'water';
+export type DroneSound = 'sow' | 'reap' | 'pick' | 'fertilize' | 'water' | 'pest' | 'bird' | 'harvest-reward';
 export class Fleet {
   readonly farm: Farm;
   readonly drones: Drone[] = [];
   private readonly counts = new Array<number>(7).fill(0);
   private readonly claims = new Array<Drone | null>(36).fill(null);
   private readonly seeders: SeederController;
-  private lastSound = -10;
+  private readonly lastSound = new Map<DroneSound,number>();
   time = 0;
   onSound?: (name: DroneSound) => void;
   onHarvestNotice?: (message: string) => void;
@@ -102,6 +102,7 @@ export class Fleet {
       } else {
         const note = this.farm.harvestCareNote(d.plot, now);
         const qty = this.farm.harvest(d.plot, now);
+        if (qty > 0) this.sound('harvest-reward');
         result = qty > 0 ? '+' + qty + ' ' + CROPS[d.crop].name : '绝收';
         if (note) this.onHarvestNotice?.('无人机收获 ' + qty + ' 份 · ' + note);
       }
@@ -111,13 +112,14 @@ export class Fleet {
     return Boolean(result);
   }
   private sound(name: DroneSound): void {
-    if (this.time - this.lastSound < .34) return;
-    this.lastSound = this.time;
+    if (this.time - (this.lastSound.get(name) ?? -Infinity) < .34) return;
+    this.lastSound.set(name,this.time);
     this.onSound?.(name);
   }
   private startWork(d: Drone): void {
     d.transition('work');
-    if (d.model === HARVEST) this.sound('reap');
+    if (d.model === HARVEST) this.sound(d.crop === 0 ? 'reap' : 'pick');
+    if (d.spec.care === 'bird' || d.spec.care === 'pest') this.sound(d.spec.care);
     if (d.model === FEED) this.sound('fertilize');
     if (d.model === SEED) this.sound('sow');
   }

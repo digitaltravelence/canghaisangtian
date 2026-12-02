@@ -6,8 +6,9 @@ import { Assets,context,surface } from '../resources/assets.js';
 import { W,H,bed,walkable,boatHull,rect,groundAt,shopOutlines,type Scene,type WorldHit,type Building } from './terrain.js';
 import {FieldLayer,grassGrid,cellOutline} from './field.js';
 import {Ambient} from './ambient.js';
+import {drawHearth} from './hearth.js';
 import {Foliage} from './foliage.js';
-import {FarmWeather} from './farm-weather.js';
+import {FarmWeather,WindowClouds} from './farm-weather.js';
 import {Motion} from './motion.js';
 import {FarmDoor} from './door.js';
 import {FieldNotice} from './field-notice.js';
@@ -33,7 +34,8 @@ export class World {
   private readonly ambient:Ambient;
   private readonly foliage:Foliage;
   private readonly weather:FarmWeather;
-  private farmWind=false;
+  private readonly windowClouds:WindowClouds;
+  private motionEnabled=false;
   private readonly machines:FleetPainter;
   private readonly door:FarmDoor;
   private readonly notice=new FieldNotice();
@@ -68,6 +70,7 @@ export class World {
       this.maps.set(scene,map);
     }
     this.weather=new FarmWeather(assets,this.maps.get('farm')!);
+    this.windowClouds=new WindowClouds(assets);
     this.door=new FarmDoor(this.maps.get('farm')!,this.maps.get('house')!);
     for(const scene of ['farm','house','harbor','fishing'] as const){
       const soft=surface(32,18);
@@ -125,10 +128,8 @@ export class World {
     this.motion?.dispose();this.motion=undefined;this.current=scene;
     this.nearCenter={x:scene==='fishing'?497:scene==='farm'&&player.x>950?920:player.x,y:H/2};
     this.resetView();
-    const map=this.maps.get(scene);
-    const motionEnabled=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.farmWind=scene==='farm'&&motionEnabled;
-    if(map&&scene!=='farm'&&motionEnabled)this.motion=new Motion(map,this.assets.image(scene+'-motion'));
+    this.motionEnabled=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(scene==='harbor'&&this.motionEnabled)this.motion=new Motion(this.maps.get(scene)!,this.assets.image('harbor-motion'));
   }
   private boatDrift():Point {
     const t=this.motion?.time??0;
@@ -164,8 +165,8 @@ export class World {
       const base=this.maps.get(f.scene)!;
       if(this.motion)this.motion.draw(g,base,f.time);else g.drawImage(base,0,0);
       if(f.scene==='farm'){
-        this.weather.draw(g,f.time,this.farmWind);
-        this.foliage.draw(g,f.time,this.farmWind);
+        this.weather.draw(g,f.time,this.motionEnabled);
+        this.foliage.draw(g,f.time,this.motionEnabled);
         this.ambient.farm(g,f.time,this.foliage);
         if(f.player.entranceAge>=0)this.door.draw(g,f.player.entranceAge);
         this.field.update(f.farm,f.now,f.time,f.fleet);this.field.ground(g);
@@ -173,10 +174,13 @@ export class World {
         this.machines.drawShadows(g,f.fleet);this.station(g,f);this.machines.drawDepot(g,f.farm.machineCount(6));
         if(f.farm.machineCount(6)>0&&!f.panelOpen)sign(g,'种子仓',923,594);
         drawMarker(g,f.player);
-        this.field.plants(g,f.farm,f.time,f.player.y,()=>{this.machines.drawDrones(g,f.fleet);drawPlayer(g,this.assets,f.player,f.time);});
+        this.field.plants(g,f.time,f.player.y,()=>{this.machines.drawDrones(g,f.fleet);drawPlayer(g,this.assets,f.player,f.time);});
         if(!f.panelOpen)drawCare(g,f.farm,f.player,f.fleet,f.time,f.now);
       } else if(f.scene==='house'){
-        this.ambient.room(g,f.time);drawMarker(g,f.player);drawPlayer(g,this.assets,f.player,f.time,true);
+        if(this.motionEnabled)this.windowClouds.draw(g,f.time);
+        this.ambient.room(g,f.time);
+        drawHearth(g,this.motionEnabled?f.time:0);
+        drawMarker(g,f.player);drawPlayer(g,this.assets,f.player,f.time,true);
       } else {
         const blades=this.assets.image('mill-blades'),w=blades.width/2,h=blades.height;
         g.save();g.translate(789.5,85.5);g.rotate((f.time*29%360)*Math.PI/180);
@@ -220,8 +224,12 @@ export class World {
     }
     if(f.scene==='farm'){
       const behind=playerCovers(p,f.player,this.assets,f.time);
+      const plant=this.field.plantAt(p,f.farm,f.player.y,behind);
+      const mature=(i:number)=>i>=0&&f.farm.state.plots[i].cropId>=0&&f.farm.left(i,f.now)===0;
       if(!f.panelOpen){
         const alert=careAt(p,f.farm,f.now);if(alert>=0)return {kind:'care',index:alert};
+        // Ripe ears can extend over buildings and equipment painted behind the field.
+        if(mature(plant))return {kind:'plot',index:plant};
         if(!behind&&f.farm.machineCount(6)>0&&this.machines.depotContains(p.x,p.y,f.fleet))return building('seed-depot');
         if(!behind&&f.farm.machineCount(1)>0&&rect(p,893,375,88,94))return building('cultivation');
         if(!behind && rect(p,240,136,728,140)){
@@ -232,8 +240,7 @@ export class World {
           }
         }
       }
-      const ground=groundAt(p),plant=this.field.plantAt(p,f.farm,f.player.y,behind);
-      const mature=(i:number)=>i>=0&&f.farm.state.plots[i].cropId>=0&&f.farm.left(i,f.now)===0;
+      const ground=groundAt(p);
       const groundTool=f.tool==='shovel'||f.tool==='seed';
       if(f.panelOpen&&ground>=0)return {kind:'plot',index:mature(plant)?plant:ground};
       if(plant>=0&&(!groundTool||mature(plant)||mature(ground)))return {kind:'plot',index:plant};

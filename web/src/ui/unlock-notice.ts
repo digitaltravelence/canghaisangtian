@@ -34,5 +34,6 @@ export class UnlockNotice {
     this.dialog.innerHTML=`<header><h2>农场新收获</h2></header><div class="panel-body">
       <ul class="unlocked-items">${rows}</ul><div class="actions">${button('知道了','ack-unlocks','primary')}</div></div>`;
     this.dialog.showModal();
+    game.sound.play('unlock');
   }
 }

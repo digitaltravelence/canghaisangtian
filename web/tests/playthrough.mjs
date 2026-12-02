@@ -9,6 +9,7 @@ import {once} from 'node:events';
 import {checkGrowth,checkWorkshop} from './workshop.mjs';
 import {checkSlots} from './save-slots.mjs';
 import {checkFieldInput,toolTipVisible} from './field-input.mjs';
+import {observeGameAudio,expectSounds,checkGameAudio} from './game-audio.mjs';
 const endpoint=process.argv[2] || 'http://127.0.0.1:4175/';
 const browser=[process.env.CHROME_BIN,'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -63,10 +64,14 @@ try{
   await cmd('Runtime.enable');await cmd('Page.enable');
   await cmd('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   await cmd('Page.addScriptToEvaluateOnNewDocument',{source:"const realNow=Date.now.bind(Date);globalThis.testTimeShift=0;Date.now=()=>realNow()+globalThis.testTimeShift;"});
+  await cmd('Page.addScriptToEvaluateOnNewDocument',{source:'('+observeGameAudio.toString()+')()'});
   await cmd('Page.navigate',{url:endpoint});
   await until("!document.querySelector('#loading') && document.querySelector('#place')?.innerText==='云岫农场'","farm startup",30000);
   await screen('farm');
+  assert.deepEqual(await evaluate('audioProbe.starts'),[], 'no sources before the first gesture');
   await checkFieldInput({cmd,evaluate,until,mouse,tap,control,rect,ground,state,screen});
+  await expectSounds(until,'till','sow','ui-click','pasture');
+  assert.equal(await evaluate("audioProbe.levels('pasture').length"),1);
   const a=await ground(179,334);
   // Chrome bypasses the installed worker for a forced reload. Exercise an ordinary player refresh.
   await evaluate('window.preRefreshDocument=true');
@@ -96,6 +101,7 @@ try{
   await sleep(650);await tap(await ground(1150,626));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click fishing boat');
   await control('rod');await until("document.querySelector('#bar b')?.innerText==='咬钩了！'",'fishing bite',19000);
   await control('rod');await until(state+'.catchStock.reduce((a,b)=>a+b,0)===1','catch committed');await screen('fishing');await control('dock');
+  await expectSounds(until,'reap','harvest-reward','trade','travel','cast','float-splash','bite','fish-catch');
   await control('open-settings');await control('mute-music');await until(state+'.settings.musicOn===false','save music preference in the current farm');await control('close');
   await control('travel');await sleep(1200);
   await cmd('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
@@ -123,7 +129,9 @@ try{
   }
   const helpers={cmd,evaluate,until,tap,control,ground,state,screen};
   await checkGrowth(helpers);
+  await expectSounds(until,'unlock');
   await checkWorkshop(helpers);
+  await checkGameAudio(helpers);
   await checkSlots({...helpers,profile});
   assert.deepEqual(errors,[]);console.log('PASS real browser: till, drag sow, reload, cancel & harvest, grain sale, time travel, boat, fishing, settings, portrait touch and camera.');
 }finally{

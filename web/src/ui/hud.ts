@@ -7,6 +7,9 @@ import { UnlockNotice } from './unlock-notice.js';
 import { SaveSlots } from './save-slots.js';
 
 const sceneNames={farm:'云岫农场',house:'山景农舍',harbor:'海上避难所',fishing:'潮汐海钓'};
+// These controls play their own cue when the corresponding game action succeeds.
+const actionCues=new Set(['till','remove','travel','rod','sleep','confirm-trade','confirm-machine',
+  'deposit','incubate','collect','mute-effects','mute-master']);
 export class Hud {
   private state:PanelState={item:-1,quantity:1,premium:false,catchTab:false,crop:0,station:0};
   private importRequest=0;
@@ -48,16 +51,23 @@ export class Hud {
     this.unlockNotice=new UnlockNotice(root);
     this.slots=new SaveSlots(g);
     window.addEventListener('storage',()=>{if(this.slots.open)this.refresh();});
+    // Native dialogs handle their own buttons and stop bubbling to the HUD.
+    root.addEventListener('click',event=>{
+      const button=(event.target as Element).closest<HTMLButtonElement>('button[data-action]');
+      if(!button || button.disabled || g.busy)return;
+      g.sound.unlock();
+      if(!actionCues.has(button.dataset.action!))g.sound.play('ui-click');
+    },{capture:true});
     root.addEventListener('click',event=>{
       const el=(event.target as Element)?.closest<HTMLButtonElement>('button[data-action]');
-      if(el&&!el.disabled){this.g.sound.unlock();this.action(el.dataset.action!,event);}
+      if(el&&!el.disabled)this.action(el.dataset.action!,event);
     });
     root.addEventListener('contextmenu',e=>{e.preventDefault();g.back();});
     root.addEventListener('input',event=>{
       const el=event.target as HTMLInputElement;
       const range=el.dataset.range;
       if(range==='qty'){this.state.quantity=Number(el.value);this.quantities();}
-      if(range==='music'||range==='effects'){
+      if(range==='master'||range==='music'||range==='effects'){
         g.sound.set(range,Number(el.value),g.sound.preferences[`${range}On`]);
         const output=this.root.querySelector('#v-'+range);if(output)output.textContent=el.value+'%';
       }
@@ -66,6 +76,7 @@ export class Hud {
     window.addEventListener('pointerup',()=>{this.editing=false;});
     root.addEventListener('change',async e=>{
       const el=e.target as HTMLInputElement;
+      if(el.dataset.range==='effects')g.sound.play('ui-click');
       const file=el.files?.[0];
       if(el.id!=='save-file'||!file)return;
       const request=++this.importRequest,slot=g.store.activeSlot;
@@ -185,7 +196,7 @@ export class Hud {
       case 'dock':g.leaveFishing();return;
       case 'till':g.till();return;
       case 'remove':g.remove();return;
-      case 'sleep':f.rest();g.save();g.close();g.tell('天亮了，去看看田里的收成吧。');return;
+      case 'sleep':f.rest();g.sound.play('sleep');g.save();g.close();g.tell('天亮了，去看看田里的收成吧。');return;
       case 'relief':if(f.claimRelief()){g.save();g.tell('领到了一袋应急麦种。');}break;
       case 'grade':s.premium=!s.premium;break;
       case 'premium':case 'normal':s.premium=a==='premium';s.quantity=1;break;
@@ -195,16 +206,18 @@ export class Hud {
       case 'confirm-trade':{
         if(s.item<0)return;const m=marketInfo(g,s.item);
         if(f.tryTrade(g.panel==='supply',g.panel==='harbor',s.item,s.quantity)){
-          g.save();g.tell((g.panel==='supply'?'买入':'售出')+m.name+' × '+s.quantity);s.item=-1;
+          g.sound.play('trade');g.save();g.tell((g.panel==='supply'?'买入':'售出')+m.name+' × '+s.quantity);s.item=-1;
         }else g.tell('库存或余额已变化，请重新选择数量。');break;
       }
       case 'sow-toggle':f.setAutoSow(!f.state.autoSowEnabled);g.save();break;
-      case 'deposit':if(f.depositSeeds(s.crop,s.premium,s.quantity)){g.save();g.tell('种子已按顺序入仓。');s.quantity=1;}break;
-      case 'incubate':if(f.startCultivation(s.station,s.crop,s.quantity,g.now)){g.save();g.tell('种子已开始培育。');}break;
-      case 'collect':if(f.collectCultivation(s.station,g.now)){g.save();g.tell('优质种子已入袋。');}else g.tell('这批种子仍在培育。');break;
-      case 'mute-music':case 'mute-effects':{
-        const ch=a==='mute-music'?'music':'effects';
-        g.sound.set(ch,g.sound.preferences[ch],!g.sound.preferences[`${ch}On`]);break;
+      case 'deposit':if(f.depositSeeds(s.crop,s.premium,s.quantity)){g.sound.play('deposit');g.save();g.tell('种子已按顺序入仓。');s.quantity=1;}break;
+      case 'incubate':if(f.startCultivation(s.station,s.crop,s.quantity,g.now)){g.sound.play('incubate');g.save();g.tell('种子已开始培育。');}break;
+      case 'collect':if(f.collectCultivation(s.station,g.now)){g.sound.play('collect-seeds');g.save();g.tell('优质种子已入袋。');}else g.tell('这批种子仍在培育。');break;
+      case 'mute-master':case 'mute-music':case 'mute-effects':{
+        const ch=a==='mute-master'?'master':a==='mute-music'?'music':'effects';
+        g.sound.set(ch,g.sound.preferences[ch],!g.sound.preferences[`${ch}On`]);
+        if(ch!=='music')g.sound.play('ui-click');
+        break;
       }
       case 'export':{
         const url=URL.createObjectURL(new Blob([encodeSave(f.state)],{type:'application/json'}));

@@ -80,6 +80,7 @@ export class WorkshopPurchase {
       return;
     }
     this.cancel();
+    this.game.sound.play('purchase');
     this.game.save();
     this.game.tell(MACHINES[id].name + '已购入。');
   }

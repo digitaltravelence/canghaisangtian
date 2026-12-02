@@ -4,7 +4,8 @@ const prefix = 'canghai-farm:' + self.registration.scope + ':';
 const name = prefix + '__VERSION__';
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(name);
-  await cache.addAll(files);
+  // Audio keeps stable filenames. A new release must fetch the new bytes even when the HTTP cache is warm.
+  await cache.addAll(files.map(file => new Request(file, {cache: 'reload'})));
 })()));
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const entry of await caches.keys()) if (entry.startsWith(prefix) && entry !== name) await caches.delete(entry);

@@ -75,7 +75,8 @@ export class Game {
       this.save(); return true;
     });
     this.ui = new Hud(document.querySelector<HTMLElement>('#hud')!, this);
-    document.addEventListener('pointerdown', () => this.sound.unlock(), { capture:true });
+    document.addEventListener('pointerdown', e => { if(e.pointerType==='mouse')this.sound.unlock(); }, { capture:true });
+    document.addEventListener('pointerup', e => { if(e.pointerType!=='mouse')this.sound.unlock(); }, { capture:true });
     document.addEventListener('keydown', e => { this.sound.unlock(); this.key(e); });
     connectPointer(canvas, {
       point:(x,y)=>this.world.pointer(x,y), press:p=>this.press(p), release:p=>this.release(p),
@@ -182,7 +183,7 @@ export class Game {
   }
   travel() {
     if(this.busy || this.scene==='fishing')return;
-    this.equip('hand');this.travelTime=.9;this.switching=true;
+    this.equip('hand');this.travelTime=.9;this.switching=true;this.sound.play('travel');
   }
   leaveFishing() { this.scene='harbor';this.rod.reset();this.panel='';this.revision++; }
   useRod() { if(this.scene==='fishing'&&!this.panel){this.rod.use();this.revision++;} }
@@ -215,6 +216,7 @@ export class Game {
         if(!this.player.locked || this.viewportFocus)this.player.update(elapsed);
         if(this.fleet.tick(elapsed,this.now,this.manualTarget()))this.dirty();
       }
+      this.sound.setFlight(this.scene==='farm' && this.travelTime===0 && this.fleet.drones.some(drone=>!drone.resting));
       if(this.scene==='fishing'&&this.viewportFocus&&!this.panel)this.rod.tick(dt);
       if(this.flightSaveDue>0 && this.time>=this.flightSaveDue)this.save();
       if(this.hoverPoint && (this.cursorRevision!==this.revision || this.cursorSecond!==this.now)){
@@ -311,7 +313,9 @@ export class Game {
         if(stamp!==this.stamp(i)||!this.ripe(i))return;
         const crop=p.cropId,loss=f.harvestCareNote(i,this.now),first=!f.state.hasHarvested;
         const amount=f.harvest(i,this.now);this.player.pick(bed(i),'+'+amount+' '+CROPS[crop].name);
-        this.sound.play(crop===0?'reap':'pick');this.save();
+        this.sound.play(crop===0?'reap':'pick');
+        if(amount>0)this.sound.play('harvest-reward',.32);
+        this.save();
         this.tell(loss?'实收 '+amount+' 份 · '+loss:first?'第一茬入袋了！到粮站卖粮换现钱，补好种子后就能攒钱扩地。':'实收 '+amount+' 份'+CROPS[crop].name+'。');
       });return;
     }
@@ -350,7 +354,7 @@ export class Game {
   }
   remove(){
     const i=this.activePlot;
-    if(i>=0 && this.stamp(i)===this.removeStamp && this.farm.uproot(i)){this.save();this.tell('作物已铲除。');}
+    if(i>=0 && this.stamp(i)===this.removeStamp && this.farm.uproot(i)){this.sound.play('uproot');this.save();this.tell('作物已铲除。');}
     this.equip('shovel');
   }
   private care(i:number,kind:Exclude<CareKind,'none'>) {
@@ -359,7 +363,7 @@ export class Game {
     this.manual=i;
     this.player.walkTo(approachPlot(i,this.player.x,true),()=>{
       if(!this.farm.startCareWork(i,kind,-1,this.now)){this.stop();return;}
-      if(kind==='water')this.sound.play('water');
+      this.sound.play(kind);
       this.player.work(kind,bed(i),kind==='water'?2.30:kind==='pest'?2.10:2.40,()=>{
         if(this.farm.finishCare(i,kind,-1,this.now)){
           const result=kind==='water'?'已浇水，提前 5 秒成熟。':kind==='pest'?'害虫已清除。':'鸟群已驱散。';

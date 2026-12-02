@@ -70,7 +70,7 @@ dialog.workshop-purchase,dialog.unlock-notice{position:fixed;inset:0;margin:auto
 .item-hero,.volume{display:flex;align-items:center;gap:1em}.item-hero img{width:5em;height:5em}
 .amount{margin:.8em 0;padding:.6em;background:#eddfbd;border-radius:.6em;flex-wrap:nowrap}input[type=range]{accent-color:#527649;min-width:0;flex:1;height:2.2em}.amount output,.volume output{min-width:3ch;text-align:center;font-variant-numeric:tabular-nums}
 .seed-choices button{display:grid;justify-items:center;font-size:.88em}.seed-choices img{width:2.3em;height:2.3em;object-fit:contain}
-.queue{max-height:5em;overflow:auto}.volume{margin:.55em 0;padding:.55em;border-bottom:1px solid #dac69c}.volume b{white-space:nowrap}
+.queue{max-height:5em;overflow:auto}.volume{margin:.55em 0;padding:.55em;border-bottom:1px solid #dac69c}.volume label{min-width:4em;font-weight:bold;white-space:nowrap}
 .settings-slots,.slot-title{display:flex;align-items:center;justify-content:space-between;gap:.6em;flex-wrap:wrap}
 .settings-slots{padding:.7em .55em;border-bottom:1px solid #dac69c}
 .save-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65em}

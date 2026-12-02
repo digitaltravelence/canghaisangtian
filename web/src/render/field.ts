@@ -3,8 +3,9 @@ import { context,surface } from '../resources/assets.js';
 import type { Point } from '../character/player.js';
 import type { Farm } from '../model/farm.js';
 import type { Fleet } from '../automation/fleet.js';
-import { bed,fieldPoint,sites } from './terrain.js';
+import { bed,fieldPoint } from './terrain.js';
 import { parallelogram,spark } from './drawing.js';
+import { prepareSoil } from './soil-surface.js';
 
 export function grassGrid(g:CanvasRenderingContext2D,texture:HTMLImageElement):void {
   const w=texture.width/4,h=texture.height;
@@ -20,11 +21,18 @@ export function grassGrid(g:CanvasRenderingContext2D,texture:HTMLImageElement):v
   for(let col=0;col<=9;col++)for(let row=0;row<4;row++)
     edge(fieldPoint(col,row+1),fieldPoint(col,row),2+(col+row)%2);
 }
-export function soilTile(assets:Assets):HTMLCanvasElement {
-  const img=assets.soil,out=surface(172,106),g=context(out);
-  const x=86,y=53.5,k=.94;
-  parallelogram(g,img,0,0,img.width,img.height,{x:x-84*k,y},{x:x+30*k,y:y-51*k},{x:x-30*k,y:y+51*k});
-  return out;
+const meadowInset=.03, sharedInset=.02;
+function drawSoil(g:CanvasRenderingContext2D,texture:HTMLCanvasElement,opened:Uint8Array,i:number):void {
+  const col=i%9,row=Math.floor(i/9);
+  const left=col>0 && opened[i-1]?sharedInset:meadowInset;
+  const right=col<8 && opened[i+1]?sharedInset:meadowInset;
+  const back=row>0 && opened[i-9]?sharedInset:meadowInset;
+  const front=row<3 && opened[i+9]?sharedInset:meadowInset;
+  const u=col+(1+left-right)/2, v=row+(1+back-front)/2;
+  const width=1-left-right, depth=1-back-front;
+  // The source rectangle surrounds a diamond. Project its three corners in field coordinates.
+  parallelogram(g,texture,0,0,texture.width,texture.height,
+    fieldPoint(u-width,v),fieldPoint(u,v-depth),fieldPoint(u,v+depth));
 }
 export function cellOutline(g:CanvasRenderingContext2D,i:number):void {
   const col=i%9,row=Math.floor(i/9);
@@ -34,62 +42,106 @@ export function cellOutline(g:CanvasRenderingContext2D,i:number):void {
   g.closePath();g.fillStyle='rgba(255,212,81,.27)';g.strokeStyle='#ffdf63';g.lineWidth=3;g.fill();g.stroke();
 }
 
+interface PlantLayer {
+  plot:number;
+  image:HTMLCanvasElement;
+  anchor:Point;
+  depth:number;
+  width:number;
+  height:number;
+  bendIndex:number;
+  sparkle:boolean;
+}
+
+const tuftRoots=[[.24,.43],[.74,.43],[.49,.74]] as const;
+
 export class FieldLayer {
   private readonly soil:HTMLCanvasElement;
   private readonly opened=new Uint8Array(36);
   private readonly soilSurface=surface(920,252);
-  private readonly stages=new Int8Array(36);
+  private readonly stages=new Int8Array(36).fill(-1);
+  private readonly crops=new Int8Array(36).fill(-1);
+  private readonly layers:PlantLayer[]=[];
   private readonly bends=new Float32Array(108);
-  constructor(private readonly assets:Assets){this.soil=soilTile(assets);}
+  constructor(private readonly assets:Assets){this.soil=prepareSoil(assets.soil);}
+  private arrangePlants():void {
+    this.layers.length=0;
+    for(let plot=0;plot<this.stages.length;plot++){
+      const stage=this.stages[plot],crop=this.crops[plot];
+      if(stage<0)continue;
+      const col=plot%9,row=Math.floor(plot/9);
+      if(crop===0&&stage===2){
+        // Both rows belong to one registered painting. Share the wind and anchor
+        // while sorting each row at its own roots so the farmer can walk between them.
+        const anchor=fieldPoint(col+.53,row+.86);
+        for(let rank=0;rank<2;rank++){
+          const image=this.assets.ripeWheat(rank),width=142,height=width*image.height/image.width;
+          // Root lines in the 438 × 257 painted frame, measured from its top.
+          const rootV=(rank===0?164:253)/257;
+          const depth=anchor.y-height*(1-rootV);
+          this.layers.push({plot,image,anchor,depth,width,height,bendIndex:plot*3+1,sparkle:rank===1});
+        }
+      }else{
+        const image=this.assets.plant(crop,stage),height=[19,32,45][stage];
+        const width=Math.min(42,height*image.width/image.height);
+        for(let tuft=0;tuft<tuftRoots.length;tuft++){
+          const [u,v]=tuftRoots[tuft],anchor=fieldPoint(col+u,row+v);
+          this.layers.push({plot,image,anchor,depth:anchor.y,width,height,bendIndex:plot*3+tuft,sparkle:tuft===2&&stage===2});
+        }
+      }
+    }
+    this.layers.sort((a,b)=>a.depth-b.depth || a.anchor.x-b.anchor.x);
+  }
   update(farm:Farm,now:number,time:number,fleet:Fleet):void {
-    let changed=false;
+    let changed=false,plantsChanged=false;
     for(let i=0;i<36;i++){
       const p=farm.state.plots[i],open=p.opened?1:0;
       if(this.opened[i]!==open){this.opened[i]=open;changed=true;}
-      if(p.cropId<0){this.stages[i]=-1;continue;}
-      const left=farm.left(i,now);
-      const stage=left===0?2:left<farm.growthSeconds(p)*.7?1:0;
-      this.stages[i]=stage;
+      let stage=-1;
+      if(p.cropId>=0){
+        const left=farm.left(i,now);
+        stage=left===0?2:left<farm.growthSeconds(p)*.7?1:0;
+      }
+      if(stage!==this.stages[i]||p.cropId!==this.crops[i]){
+        this.stages[i]=stage;this.crops[i]=p.cropId;plantsChanged=true;
+      }
+      if(stage<0)continue;
       const at=bed(i);
       for(let j=0;j<3;j++){
         const phase=time*1.23-at.x*.013+at.y*.021+j*.23;
         this.bends[i*3+j]=(Math.sin(phase)+.28*Math.sin(phase*1.67+j))*(1+stage*1.15)+fleet.plantBend(i,j);
       }
     }
+    if(plantsChanged)this.arrangePlants();
     if(changed){
       const g=context(this.soilSurface);g.clearRect(0,0,920,252);
-      for(let i=0;i<36;i++)if(this.opened[i]){
-        const p=bed(i); g.drawImage(this.soil,Math.floor(p.x)-86,Math.floor(p.y)-53-286);
-      }
+      g.save();g.translate(0,-286);
+      for(let i=0;i<36;i++)if(this.opened[i])drawSoil(g,this.soil,this.opened,i);
+      g.restore();
     }
   }
   ground(g:CanvasRenderingContext2D):void {g.drawImage(this.soilSurface,0,286);}
-  plants(g:CanvasRenderingContext2D,farm:Farm,time:number,playerY:number,drawActor:()=>void):void {
+  plants(g:CanvasRenderingContext2D,time:number,playerY:number,drawActor:()=>void):void {
     let drawn=false;
-    for(const site of sites){
-      if(!drawn&&playerY<site.root.y){drawActor();drawn=true;}
-      const stage=this.stages[site.plot]; if(stage<0)continue;
-      const img=this.assets.plant(farm.state.plots[site.plot].cropId,stage);
-      const h=[19,32,45][stage],w=Math.min(42,h*img.width/img.height);
-      const bend=this.bends[site.plot*3+site.tuft],left=site.root.x-w/2,top=site.root.y-h;
-      g.save(); g.translate(left+bend,top);g.transform(1,0,-bend/h,1,0,0);
-      g.drawImage(img,0,0,w,h);g.restore();
-      if(site.tuft===2&&stage===2){
-        const at=bed(site.plot);spark(g,at.x+19,at.y-49+Math.sin(time*2+site.plot)*3,3.8,'#ffd681');
+    for(const layer of this.layers){
+      if(!drawn&&playerY<layer.depth){drawActor();drawn=true;}
+      const bend=this.bends[layer.bendIndex],left=layer.anchor.x-layer.width/2,top=layer.anchor.y-layer.height;
+      g.save(); g.translate(left+bend,top);g.transform(1,0,-bend/layer.height,1,0,0);
+      g.drawImage(layer.image,0,0,layer.width,layer.height);g.restore();
+      if(layer.sparkle){
+        const at=bed(layer.plot);spark(g,at.x+19,at.y-49+Math.sin(time*2+layer.plot)*3,3.8,'#ffd681');
       }
     }
     if(!drawn)drawActor();
   }
   plantAt(p:Point,farm:Farm,playerY:number,behind:boolean):number {
-    for(let i=sites.length-1;i>=0;i--){
-      const site=sites[i]; if(behind&&site.root.y<=playerY) break;
-      const stage=this.stages[site.plot],crop=farm.state.plots[site.plot].cropId;
-      if(stage<0||crop<0)continue;
-      const img=this.assets.plant(crop,stage),h=[19,32,45][stage],w=Math.min(42,h*img.width/img.height);
-      const v=1+(p.y-site.root.y)/h;
+    for(let i=this.layers.length-1;i>=0;i--){
+      const layer=this.layers[i]; if(behind&&layer.depth<=playerY)break;
+      if(farm.state.plots[layer.plot].cropId!==this.crops[layer.plot])continue;
+      const v=1+(p.y-layer.anchor.y)/layer.height;
       if(v<0||v>=1)continue;
-      const u=.5+(p.x-site.root.x-this.bends[site.plot*3+site.tuft]*(1-v))/w;
-      if(this.assets.opaque(img,u,v,60))return site.plot;
+      const u=.5+(p.x-layer.anchor.x-this.bends[layer.bendIndex]*(1-v))/layer.width;
+      if(this.assets.opaque(layer.image,u,v,60))return layer.plot;
     }
     return -1;
   }

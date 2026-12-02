@@ -104,7 +104,11 @@ test('all five non-seeding jobs claim real eligible plots and settle only at the
   plots[0].careAlert='bird'; plots[1].careAlert='pest'; plots[2].careAlert='water';
   plots[4].planted=epoch-301; farm.state.fertilizer=1;
   const fleet=new Fleet(farm);
+  const sounds=[];
+  fleet.onSound=name=>sounds.push(name);
   until(fleet,()=>farm.completedAutomationKinds===5,60);
+  assert.deepEqual(new Set(sounds),new Set(['bird','pest','water','fertilize','pick','harvest-reward']));
+  assert.ok(sounds.indexOf('harvest-reward')>sounds.indexOf('pick'));
   assert.equal(plots[0].careAlert,'none'); assert.equal(plots[1].careAlert,'none');
   assert.ok(plots[2].watered); assert.equal(farm.state.fertilizer,0);
   assert.equal(farm.state.stock[4],18);

@@ -94,7 +94,7 @@ async function runInBrowser() {
     check(f.tryTrade(false,!CATCHES[id].isFish,6+id,1),'correct market');
   }
   check(f.state.cash===28&&f.state.starCredits===22,'sale proceeds');
-  check(sounds.filter(s=>s==='bite').length===6,'bite sounds');
+  check(sounds.join(',')===CATCHES.map(()=>'cast,float-splash,bite,fish-catch').join(','),'ordered fishing sounds');
   f.state.stock[0]=7;check(f.tryTrade(false,true,0,7),'wheat sale');check(f.state.starCredits===36,'combined sales');
   store.save(f.state);
   check(decodeSave(encodeSave(f.state)).lastSownOrder===6,'portable save');

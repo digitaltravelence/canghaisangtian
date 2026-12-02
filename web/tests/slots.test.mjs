@@ -23,6 +23,10 @@ test('原农场保留在一号，旧音量、引导和原备份仅用于一号�
   assert.equal(slots.activeSlot,1);
   assert.equal(old.cash,818);
   assert.deepEqual(old.settings,{...settings,music:15,musicOn:false,effects:72,toolHintSeen:true});
+  const oldFile=JSON.parse(encodeSave(old));
+  delete oldFile.settings.master;
+  delete oldFile.settings.masterOn;
+  assert.deepEqual(decodeSave(JSON.stringify(oldFile)).settings,old.settings);
   const initial=slots.listSlots();
   assert.deepEqual(initial.map(s=>s.status),['saved','empty','empty','empty']);
   assert.equal(initial[0].savedAt,null);
@@ -46,6 +50,7 @@ test('四个位置独立保存整份农场、音量和最后选择，导出不�
     f.seeds[0]=id;f.machineCounts[2]=id;f.unlockedMachineMask|=1<<2;
     f.catchStock[1]=2*id;f.catchDiscovered[1]=true;
     f.settings.music=10*id;f.settings.musicOn=id%2===0;f.settings.toolHintSeen=true;
+    f.settings.master=20*id;f.settings.masterOn=id!==3;
     slots.save(f);
     expected[id]=encodeSave(f);
   }

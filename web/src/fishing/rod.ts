@@ -13,12 +13,12 @@ export class Rod {
   reset() { this.phase = 'idle'; this.age = 0; this.lastCatch = -1; this.reason = ''; }
   use() {
     if (['idle', 'caught', 'missed'].includes(this.phase)) {
-      this.reset(); this.phase = 'cast'; this.wait = 3.5 + 3.5 * this.random(); return;
+      this.reset(); this.phase = 'cast'; this.wait = 3.5 + 3.5 * this.random(); this.sound('cast'); return;
     }
     if (this.phase === 'wait') { this.phase = 'missed'; this.age = 0; this.reason = '提早了一点'; return; }
     if (this.phase === 'bite') {
       const id = rollCatch(this.random);
-      if (this.land(id)) { this.phase = 'haul'; this.lastCatch = id; this.sound('pick'); }
+      if (this.land(id)) { this.phase = 'haul'; this.lastCatch = id; this.sound('fish-catch'); }
       else { this.phase = 'missed'; this.reason = '这种钓获的背包格已满'; }
       this.age = 0;
     }

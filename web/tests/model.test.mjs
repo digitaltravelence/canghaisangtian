@@ -80,13 +80,15 @@ test('采收无人机反馈灾害、实收和原产量，绝收也完成一次�
     const farm=create();farm.till(0);farm.sow(0,0,start);
     Object.assign(farm.state.plots[0],{careLoss:loss,lossCause:cause});
     farm.state.machineCounts[2]=1;
-    const fleet=new Fleet(farm),notices=[];
+    const fleet=new Fleet(farm),notices=[],sounds=[];
     fleet.onHarvestNotice=message=>notices.push(message);
+    fleet.onSound=name=>sounds.push(name);
     for(let step=0;step<600 && !farm.state.harvestCount;step++)
       fleet.tick(.2,start+60+Math.floor(step*.2));
     assert.equal(farm.state.harvestCount,1);
     assert.equal(farm.state.stock[0],qty);
     assert.deepEqual(notices,expected?[expected]:[]);
+    assert.deepEqual(sounds,qty>0?['reap','harvest-reward']:['reap']);
   }
 });
 test('目标市场、两种余额、200 份交易上限、救济和捕获概率',()=>{

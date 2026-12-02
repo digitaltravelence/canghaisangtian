@@ -1,80 +1,221 @@
-import type { Assets } from '../resources/assets.js';
+import { actionSounds, type ActionSound, type Assets, type AudioClip } from '../resources/assets.js';
 import type { FarmSettings } from '../model/types.js';
 
-export type Sound = 'till' | 'sow' | 'water' | 'fertilize' | 'pick' | 'reap' | 'float-splash' | 'bite';
-type Channel = 'music' | 'effects';
-const sounds: Sound[] = ['till','sow','water','fertilize','pick','reap','float-splash','bite'];
+export type Sound = ActionSound;
+type Channel = 'music' | 'effects' | 'master';
+type Buses = Record<Channel, GainNode>;
+interface Loop {
+  clip: 'pasture' | 'drone-flight';
+  offset: number;
+  pending?: symbol;
+  playing?: { voice: AudioBufferSourceNode; envelope: GainNode; origin: number };
+  fading?: AudioBufferSourceNode;
+}
 
 export class Mixer {
   private engine?: AudioContext;
-  private music?: GainNode;
-  private effects?: GainNode;
-  private score?: AudioBufferSourceNode;
-  private starting = false;
-  private readonly buffers = new Map<string, Promise<AudioBuffer>>();
+  private buses?: Buses;
+  private waking?: Promise<void>;
+  private readonly score: Loop = {clip: 'pasture', offset: 0};
+  private readonly flight: Loop = {clip: 'drone-flight', offset: 0};
+  private flying = false;
+  private generation = 0;
+  private readonly buffers = new Map<AudioClip, Promise<AudioBuffer>>();
   private readonly voices = new Set<AudioBufferSourceNode>();
+  private readonly lastStart = new Map<Sound, number>();
 
-  constructor(private assets: Assets, public preferences: FarmSettings, private onChange:()=>void) {
-    for (const name of ['pasture',...sounds]) void assets.audioBytes(name).catch(()=>{});
-    document.addEventListener('visibilitychange',()=>{
-      if(document.hidden) void this.engine?.suspend().catch(()=>{});
-      else if(this.engine) this.unlock();
+  constructor(private assets: Assets, public preferences: FarmSettings, private onChange: () => void) {
+    for (const name of ['pasture', 'drone-flight', ...actionSounds] as const) {
+      void assets.audioBytes(name).catch(() => {});
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!this.engine) return;
+      if (document.hidden) {
+        this.stopActions();
+        this.syncLoops();
+        void this.engine.suspend().catch(() => {});
+      } else {
+        this.resume();
+        this.syncLoops();
+      }
     });
   }
-  useSettings(settings:FarmSettings) {
-    this.preferences=settings;
-    for(const voice of this.voices)voice.stop();
-    this.apply();
-    if(this.engine && settings.musicOn)this.unlock();
+
+  useSettings(settings: FarmSettings) {
+    this.stopActions();
+    this.stopLoop(this.score, true);
+    this.stopLoop(this.flight, true);
+    this.score.offset = this.flight.offset = 0;
+    this.flying = false;
+    this.preferences = settings;
+    this.applyGains();
+    this.syncLoops();
   }
-  private buffer(name:string):Promise<AudioBuffer> {
-    let task=this.buffers.get(name);
-    if(!task){
-      const ctx=this.engine!;
-      task=this.assets.audioBytes(name).then(bytes=>ctx.decodeAudioData(bytes.slice(0)));
-      this.buffers.set(name,task);
-      void task.catch(()=>this.buffers.delete(name));
+
+  private buffer(name: AudioClip): Promise<AudioBuffer> {
+    let task = this.buffers.get(name);
+    if (!task) {
+      const ctx = this.engine!;
+      task = this.assets.audioBytes(name).then(bytes => ctx.decodeAudioData(bytes.slice(0)));
+      this.buffers.set(name, task);
+      void task.catch(() => this.buffers.delete(name));
     }
     return task;
   }
-  unlock() {
-    if(document.hidden)return;
-    if(!this.engine){
-      try {
-        this.engine=new AudioContext();
-        this.music=this.engine.createGain();this.effects=this.engine.createGain();
-        this.music.connect(this.engine.destination);this.effects.connect(this.engine.destination);
-        this.apply();
-      } catch {return;}
-    }
-    if(this.engine.state!=='running')void this.engine.resume().catch(()=>{});
-    if(this.score||this.starting||!this.preferences.musicOn)return;
-    this.starting=true;
-    void this.buffer('pasture').then(buffer=>{
-      const source=this.engine!.createBufferSource();
-      source.buffer=buffer;source.loop=true;source.connect(this.music!);source.start();
-      this.score=source;
-    }).catch(()=>{}).finally(()=>{this.starting=false;});
+
+  private resume() {
+    const wake = this.engine!.resume().catch(() => {});
+    this.waking = wake;
+    void wake.then(() => { if (this.waking === wake) this.waking = undefined; });
   }
-  set(channel:Channel, volume:number, enabled:boolean) {
-    this.preferences[channel]=Math.max(0,Math.min(100,volume));
-    this.preferences[`${channel}On`]=enabled;this.apply();
-    if(channel==='music'&&enabled)this.unlock();
+
+  unlock() {
+    if (document.hidden) return;
+    if (!this.engine) {
+      try {
+        const ctx = new AudioContext();
+        const master = ctx.createGain(), music = ctx.createGain(), effects = ctx.createGain();
+        music.connect(master);
+        effects.connect(master);
+        // Gently catch overlapping tool impacts without lifting the quiet flight bed.
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -6;
+        limiter.knee.value = 8;
+        limiter.ratio.value = 6;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.15;
+        master.connect(limiter);
+        limiter.connect(ctx.destination);
+        this.engine = ctx;
+        this.buses = {master, music, effects};
+        this.applyGains(true);
+      } catch { return; }
+    }
+    // Every real gesture is another chance to resume after an OS/browser interruption.
+    if (this.engine.state !== 'running') this.resume();
+    this.syncLoops();
+  }
+
+  set(channel: Channel, volume: number, enabled: boolean) {
+    const wasAudible = this.audible('effects');
+    this.preferences[channel] = Math.max(0, Math.min(100, volume));
+    this.preferences[`${channel}On`] = enabled;
+    if (wasAudible && !this.audible('effects')) this.stopActions();
+    this.applyGains();
+    this.syncLoops();
     this.onChange();
   }
-  private apply(){
-    for(const ch of ['music','effects'] as const){
-      const node=this[ch];if(node)node.gain.value=this.preferences[`${ch}On`]?this.preferences[ch]/100:0;
+
+  private audible(channel: 'music' | 'effects'): boolean {
+    const p = this.preferences;
+    return p.masterOn && p.master > 0 && p[`${channel}On`] && p[channel] > 0;
+  }
+
+  private applyGains(immediate = false) {
+    if (!this.buses || !this.engine) return;
+    for (const channel of ['music', 'effects', 'master'] as const) {
+      const gain = this.buses[channel].gain;
+      const value = this.preferences[`${channel}On`] ? this.preferences[channel] / 100 : 0;
+      if (immediate) gain.value = value;
+      else gain.setTargetAtTime(value, this.engine.currentTime, 0.01);
     }
   }
-  play(name:Sound) {
-    if(!this.engine||document.hidden||!this.preferences.effectsOn)return;
-    const requested=performance.now(), farmSettings=this.preferences;
-    void this.buffer(name).then(buffer=>{
-      if(farmSettings!==this.preferences||document.hidden||!this.preferences.effectsOn||performance.now()-requested>800||this.voices.size>=12)return;
-      const voice=this.engine!.createBufferSource();voice.buffer=buffer;voice.connect(this.effects!);
-      this.voices.add(voice);voice.onended=()=>{voice.disconnect();this.voices.delete(voice);};voice.start();
-    }).catch(()=>{});
+
+  setFlight(active: boolean) {
+    if (active === this.flying) return;
+    this.flying = active;
+    this.syncLoops();
+  }
+
+  private syncLoops() {
+    if (!this.buses || !this.engine) return;
+    this.syncLoop(this.score, this.buses.music, !document.hidden && this.audible('music'));
+    this.syncLoop(this.flight, this.buses.effects, !document.hidden && this.flying && this.audible('effects'));
+  }
+
+  private syncLoop(loop: Loop, bus: GainNode, wanted: boolean) {
+    if (!wanted) {
+      this.stopLoop(loop, document.hidden);
+      return;
+    }
+    if (loop.pending || loop.playing) return;
+    const request = Symbol();
+    loop.pending = request;
+    const ctx = this.engine!;
+    void this.buffer(loop.clip).then(buffer => {
+      if (loop.pending !== request) return;
+      const voice = ctx.createBufferSource(), envelope = ctx.createGain();
+      const now = ctx.currentTime;
+      // A quick return to the field can arrive during the previous rotor fade.
+      loop.fading?.disconnect();
+      loop.fading = undefined;
+      voice.buffer = buffer;
+      voice.loop = true;
+      envelope.gain.setValueAtTime(0, now);
+      envelope.gain.linearRampToValueAtTime(1, now + 0.08);
+      voice.connect(envelope);
+      envelope.connect(bus);
+      voice.onended = () => {
+        voice.disconnect();
+        envelope.disconnect();
+        if (loop.fading === voice) loop.fading = undefined;
+      };
+      voice.start(now, loop.offset);
+      loop.playing = {voice, envelope, origin: now - loop.offset};
+    }).catch(() => {}).finally(() => {
+      if (loop.pending === request) loop.pending = undefined;
+    });
+  }
+
+  private stopLoop(loop: Loop, immediate: boolean) {
+    loop.pending = undefined;
+    if (immediate && loop.fading) {
+      loop.fading.disconnect();
+      loop.fading = undefined;
+    }
+    const playing = loop.playing;
+    if (!playing) return;
+    const now = this.engine!.currentTime;
+    const {voice, envelope, origin} = playing;
+    loop.offset = (now - origin) % voice.buffer!.duration;
+    loop.playing = undefined;
+    if (immediate) {
+      voice.disconnect();
+      voice.stop();
+    } else {
+      const level = envelope.gain.value;
+      envelope.gain.cancelScheduledValues(now);
+      envelope.gain.setValueAtTime(level, now);
+      envelope.gain.linearRampToValueAtTime(0, now + 0.04);
+      loop.fading = voice;
+      voice.stop(now + 0.04);
+    }
+  }
+
+  private stopActions() {
+    this.generation++;
+    for (const voice of this.voices) { voice.disconnect(); voice.stop(); }
+    this.voices.clear();
+    this.lastStart.clear();
+  }
+
+  play(name: Sound, delaySeconds = 0) {
+    const ctx = this.engine;
+    if (!ctx || document.hidden || !this.audible('effects')) return;
+    const requested = performance.now(), generation = this.generation;
+    void Promise.all([this.buffer(name), this.waking]).then(([buffer]) => {
+      if (generation !== this.generation || ctx.state !== 'running' || document.hidden ||
+          !this.audible('effects') || performance.now() - requested > 800 || this.voices.size >= 12) return;
+      // A swipe across several plots in one frame should sound like one handful of seeds.
+      const when = ctx.currentTime + Math.max(0, delaySeconds - (performance.now() - requested) / 1000);
+      if (when - (this.lastStart.get(name) ?? -Infinity) < 0.055) return;
+      const voice = ctx.createBufferSource();
+      voice.buffer = buffer;
+      voice.connect(this.buses!.effects);
+      this.voices.add(voice);
+      this.lastStart.set(name, when);
+      voice.onended = () => { voice.disconnect(); this.voices.delete(voice); };
+      voice.start(when);
+    }).catch(() => {});
   }
 }
-
