@@ -182,7 +182,7 @@ export class Hud {
     if(a.startsWith('station-')){s.station=Number(a.slice(8));s.quantity=1;this.refresh();return;}
     if(a.startsWith('inspect-')){
       const [,kind,value]=a.split('-'),id=Number(value);
-      if(kind==='catch'){const c=CATCHES[id];g.tell(f.state.catchDiscovered[id]?c.name+' · '+c.rarity+' · '+c.price+(c.isFish?' 现钱':' 星元'):'去未来码头右下角的小船寻找钓获。');}
+      if(kind==='catch'){const c=CATCHES[id];g.tell(f.state.catchDiscovered[id]?c.name+' · '+c.rarity+' · '+c.price+(c.isFish?' 现钱':' 星元'):'点击未来码头右下角的潜艇，出海寻找钓获。');}
       if(kind==='crop'){const c=CROPS[id];g.tell(c.name+' · 粮站 '+c.cashPrice+' 现钱 / 码头 '+c.starPrice+' 星元');}
       if(kind==='machine'){if(id===1&&f.machineCount(id))g.show('cultivation');else if(id===6&&f.machineCount(id))g.show('seed-depot');
         else g.tell(MACHINES[id].name+' · '+(f.machineUnlockHint(id)||'未来科技工坊可购买。'));}
@@ -239,7 +239,7 @@ export class Hud {
       this.celebrated=true;const ribbon=this.el('milestone');ribbon.hidden=false;
       this.milestoneTimer=window.setTimeout(()=>{ribbon.hidden=true;},9000);
     }
-    this.text('place',sceneNames[g.scene]); this.text('day',fishing?'海上避难所 · 外湾':
+    this.text('place',sceneNames[g.scene]); this.text('day',fishing?'珊瑚外湾 · 潜艇出钓':
       (g.scene==='harbor'?'2126 · 百年后':'2026 · 现代')+'　 第 '+f.day(g.now)+' 天');
     this.text('cash','现钱 '+st.cash);this.text('stars','星元 '+st.starCredits);
     if(this.lastRev!==g.revision){

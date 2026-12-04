@@ -14,8 +14,8 @@ const artwork: Record<string, string[]> = {
   automation: ['seed-depot', 'seed-cradle', 'seed-bay-deck', 'field-fleet'],
   fishing: ['fishing-bay', 'fishing-skiff', 'fishing-catches'],
   'scene-motion': ['clear-sky', 'farm-open-sky', 'farm-sky-window', 'farm-clouds', 'farm-shadow-field',
-    'harbor-motion', 'window-valley', 'room-sky',
-    'flight-window', 'window-flowers', 'trailing-vine', 'curtain-left', 'curtain-right', 'mill-blades',
+    'harbor-motion', 'reef-fish', 'window-valley', 'room-sky',
+    'flight-window', 'window-flowers', 'trailing-vine', 'curtain-left', 'curtain-right',
     'farm-plant-underlay', 'farm-plant-parts'],
 };
 export type IconKind = 'tool' | 'seed' | 'premium' | 'crop' | 'machine' | 'catch';

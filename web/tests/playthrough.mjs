@@ -98,7 +98,11 @@ try{
   await control('confirm-trade');
   await until(state+'.cash===50 && '+state+'.stock[0]===2','sell exactly two wheat');await screen('market');await control('close');
   await control('travel');await until("document.querySelector('#place').innerText==='海上避难所'",'time travel');
-  await sleep(650);await tap(await ground(1150,626));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click fishing boat');
+  await sleep(650);await tap(await ground(220,222));
+  await until("document.querySelector('[role=dialog]')?.ariaLabel==='码头收购摊'",'open the coral market');await control('close');
+  await tap(await ground(1081,415));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click the fishing submarine');
+  await control('dock');await until("document.querySelector('#place').innerText==='海上避难所'",'return to coral harbor');
+  await tap(await ground(1108,347));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click the fishing sign');
   await control('rod');await until("document.querySelector('#bar b')?.innerText==='咬钩了！'",'fishing bite',19000);
   await control('rod');await until(state+'.catchStock.reduce((a,b)=>a+b,0)===1','catch committed');await screen('fishing');await control('dock');
   await expectSounds(until,'reap','harvest-reward','trade','travel','cast','float-splash','bite','fish-catch');

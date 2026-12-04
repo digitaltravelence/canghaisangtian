@@ -3,13 +3,15 @@ import type { Player, Point } from '../character/player.js';
 import type { Fleet } from '../automation/fleet.js';
 import { FleetPainter } from '../automation/painter.js';
 import { Assets,context,surface } from '../resources/assets.js';
-import { W,H,bed,walkable,boatHull,rect,groundAt,shopOutlines,type Scene,type WorldHit,type Building } from './terrain.js';
+import { W,H,bed,walkable,boatHull,harborMarket,harborWorkshop,rect,groundAt,shopOutlines,type Scene,type WorldHit,type Building } from './terrain.js';
+import {harborRoute} from './harbor-layout.js';
 import {FieldLayer,grassGrid,cellOutline} from './field.js';
 import {Ambient} from './ambient.js';
 import {drawHearth} from './hearth.js';
 import {Foliage} from './foliage.js';
 import {FarmWeather,WindowClouds} from './farm-weather.js';
 import {Motion} from './motion.js';
+import {HarborFish} from './harbor-fish.js';
 import {FarmDoor} from './door.js';
 import {FieldNotice} from './field-notice.js';
 import {drawMarker,drawPlayer,playerCovers} from './actor.js';
@@ -25,7 +27,8 @@ export interface WorldFrame {
 }
 const signs:Record<Scene,readonly [string,number,number,Building][]> = {
   farm:[['山景农舍',145,226,'home'],['青芽种子铺',541,109,'supply'],['山村粮站',866,99,'grain']],
-  house:[['返回农场',897,77,'leaveHouse']],harbor:[['码头收购摊',352,80,'harbor'],['科技工坊',948,74,'tech']],fishing:[]
+  house:[['返回农场',897,77,'leaveHouse']],
+  harbor:[['码头收购摊',231,116,'harbor'],['科技工坊',628,91,'tech'],['潜艇钓鱼',1108,334,'fishing-boat']],fishing:[]
 };
 export class World {
   private readonly g:CanvasRenderingContext2D;
@@ -35,6 +38,8 @@ export class World {
   private readonly foliage:Foliage;
   private readonly weather:FarmWeather;
   private readonly windowClouds:WindowClouds;
+  private readonly harborFish:HarborFish;
+  private readonly reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   private motionEnabled=false;
   private readonly machines:FleetPainter;
   private readonly door:FarmDoor;
@@ -56,6 +61,7 @@ export class World {
   constructor(private readonly canvas:HTMLCanvasElement,private readonly assets:Assets){
     this.g=context(canvas);this.field=new FieldLayer(assets);this.ambient=new Ambient(assets);this.machines=new FleetPainter(assets);
     this.foliage=new Foliage(assets);
+    this.harborFish=new HarborFish(assets);
     for(const scene of ['farm','house','harbor'] as const){
       const map=surface(W,H);const g=context(map);
       g.imageSmoothingQuality='high';
@@ -66,7 +72,6 @@ export class World {
         g.drawImage(assets.image('farm-open-sky'),0,0);
       }
       if(scene==='house')g.drawImage(assets.image('window-valley'),181,188);
-      if(scene==='harbor'){const blades=assets.image('mill-blades');g.drawImage(blades,0,0,blades.width/2,blades.height,764,56,blades.width/2,blades.height);}
       this.maps.set(scene,map);
     }
     this.weather=new FarmWeather(assets,this.maps.get('farm')!);
@@ -124,18 +129,15 @@ export class World {
   resetView():void{this.zoom=1;this.center=this.portrait?{...this.nearCenter}:{x:W/2,y:H/2};this.view();}
   dispose():void{this.observer?.disconnect();this.motion?.dispose();}
   private switchScene(scene:Scene,player:Point):void{
-    if(this.current===scene)return;
+    const sceneChanged=this.current!==scene,enabled=!this.reducedMotion.matches;
+    if(!sceneChanged&&this.motionEnabled===enabled)return;
     this.motion?.dispose();this.motion=undefined;this.current=scene;
-    this.nearCenter={x:scene==='fishing'?497:scene==='farm'&&player.x>950?920:player.x,y:H/2};
-    this.resetView();
-    this.motionEnabled=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(sceneChanged){
+      this.nearCenter={x:scene==='fishing'?497:scene==='farm'&&player.x>950?920:player.x,y:H/2};
+      this.resetView();
+    }
+    this.motionEnabled=enabled;
     if(scene==='harbor'&&this.motionEnabled)this.motion=new Motion(this.maps.get(scene)!,this.assets.image('harbor-motion'));
-  }
-  private boatDrift():Point {
-    const t=this.motion?.time??0;
-    if(!t)return {x:0,y:0};
-    const a=Math.sin(t*1.12),b=Math.sin(t*1.12*1.67+.8+1.1);
-    return {x:-1.35*b,y:-3.1*a+1.65*5/90*b};
   }
   private station(g:CanvasRenderingContext2D,f:WorldFrame){
     const count=f.farm.machineCount(1);
@@ -160,7 +162,8 @@ export class World {
     }
     g.translate(this.origin.x,this.origin.y);g.scale(s,s);g.save();
     g.beginPath();g.rect(0,0,W,H);g.clip();g.imageSmoothingEnabled=true;
-    if(f.scene==='fishing')fishingScene(g,this.assets,f.time,f.fishing,this.portrait?{left:-this.origin.x/s,width:this.width/s}:undefined);
+    if(f.scene==='fishing')fishingScene(g,this.assets,this.harborFish,this.motionEnabled?f.time:0,f.fishing,
+      this.portrait?{left:-this.origin.x/s,width:this.width/s}:undefined);
     else{
       const base=this.maps.get(f.scene)!;
       if(this.motion)this.motion.draw(g,base,f.time);else g.drawImage(base,0,0);
@@ -182,14 +185,12 @@ export class World {
         drawHearth(g,this.motionEnabled?f.time:0);
         drawMarker(g,f.player);drawPlayer(g,this.assets,f.player,f.time,true);
       } else {
-        const blades=this.assets.image('mill-blades'),w=blades.width/2,h=blades.height;
-        g.save();g.translate(789.5,85.5);g.rotate((f.time*29%360)*Math.PI/180);
-        g.drawImage(blades,w,0,w,h,-25.5,-29.5,w,h);g.restore();
+        this.harborFish.drawHarbor(g,f.time,this.motionEnabled);
         drawMarker(g,f.player);drawPlayer(g,this.assets,f.player,f.time);
         if(!f.panelOpen&&f.hover?.kind==='building'&&f.hover.id==='fishing-boat'){
-          const drift=this.boatDrift();g.save();g.translate(drift.x,drift.y);
+          g.save();
           g.fillStyle='rgba(255,217,112,.16)';g.fill(boatHull);g.lineWidth=3;g.strokeStyle='#fff3a4';g.stroke(boatHull);
-          sign(g,'点击钓鱼',1163,531,'#36484a');g.restore();
+          g.restore();
         }
       }
       if(!f.panelOpen)for(const [name,x,y] of signs[f.scene])
@@ -214,10 +215,13 @@ export class World {
     }
     g.setTransform(1,0,0,1,0,0);
   }
+  harborRoute(from:Point,to:Point):Point[]|undefined {
+    return harborRoute(from,to,(x,y)=>this.hitContext.isPointInPath(walkable.harbor,x,y));
+  }
   hit(p:Point,f:WorldFrame):WorldHit {
     if(!rect(p,0,0,W,H))return {kind:'none'};
     const building=(id:Building):WorldHit=>({kind:'building',id});
-    const path=(outline:Path2D,x=p.x,y=p.y)=>this.hitContext.isPointInPath(outline,x,y);
+    const path=(outline:Path2D)=>this.hitContext.isPointInPath(outline,p.x,p.y);
     if(f.scene==='fishing')return {kind:'ground'};
     if(!f.panelOpen){
       for(const [name,x,y,id] of signs[f.scene]){const w=name.length*18+25;if(rect(p,x-w/2,y,w,27))return building(id);}
@@ -249,10 +253,9 @@ export class World {
       if(rect(p,836,154,123,236)||rect(p,802,378,143,32))return building('leaveHouse');
       if(rect(p,1013,316,261,143)||rect(p,1090,252,182,71))return building('bed');
     }else{
-      const d=this.boatDrift();
-      if(path(boatHull,p.x-d.x,p.y-d.y))return building('fishing-boat');
-      if(rect(p,98,90,420,224))return building('harbor');
-      if(rect(p,852,57,402,254))return building('tech');
+      if(path(boatHull))return building('fishing-boat');
+      if(path(harborMarket))return building('harbor');
+      if(path(harborWorkshop))return building('tech');
     }
     return {kind:path(walkable[f.scene])?'ground':'none'};
   }

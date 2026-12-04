@@ -1,5 +1,6 @@
 import type { Point } from '../character/player.js';
 import {bed,fieldPoint} from '../automation/geometry.js';
+import {harborPaving} from './harbor-layout.js';
 export {bed,fieldPoint};
 export type Scene = 'farm'|'house'|'harbor'|'fishing';
 export type Building = 'home'|'supply'|'grain'|'leaveHouse'|'bed'|'harbor'|'tech'|'fishing-boat'|'seed-depot'|'cultivation';
@@ -15,7 +16,7 @@ export function groundAt(point:Point):number {
 }
 const doors:Record<Building,Point> = {
   home:{x:303,y:236},supply:{x:542,y:280},grain:{x:865,y:287},leaveHouse:{x:880,y:402},bed:{x:943,y:481},
-  harbor:{x:342,y:344},tech:{x:1016,y:347},'fishing-boat':{x:1120,y:500},'seed-depot':{x:977,y:604},cultivation:{x:951,y:477}
+  harbor:{x:286,y:324},tech:{x:646,y:290},'fishing-boat':{x:745,y:469},'seed-depot':{x:977,y:604},cultivation:{x:951,y:477}
 };
 export const buildingDoor=(id:Building):Point=>({...doors[id]});
 export function polygon(xy:readonly number[]):Path2D {
@@ -24,7 +25,7 @@ export function polygon(xy:readonly number[]):Path2D {
 }
 export const walkable:Record<Scene,Path2D> = {
   farm:polygon([10,310,272,242,420,267,630,268,750,271,916,276,978,307,943,365,1022,408,1170,454,1165,568,1002,643,350,657,40,543]),
-  harbor:polygon([227,354,566,306,932,321,1075,373,1180,487,945,535,467,563,81,502]),
+  harbor:polygon(harborPaving),
   house:polygon([455,451,596,408,890,393,944,414,997,565,984,686,411,686,409,551]),
   fishing:new Path2D(),
 };
@@ -37,7 +38,15 @@ export const shopOutlines = [
   {id:'grain', include:true, shape:polygon([772,190,793,178,819,163,844,149,862,138,864,139,880,148,905,160,925,171,945,183,960,192,963,194,961,196,959,199,950,198,949,200,949,270,945,272,941,272,940,275,928,275,915,275,891,275,865,274,839,273,810,273,800,273,786,272,786,266,787,262,789,261,789,198,786,198,784,197,775,197])},
   {id:'home', include:true, shape:polygon([243,195,243,170,244,163,247,156,251,152,256,149,261,147,264,148,269,151,273,156,276,161,277,167,277,202,248,203,248,199,246,196])},
 ] as const;
-export const boatHull=new Path2D('M1072 596 L1086 588 L1101 593 C1140 575 1193 555 1227 565 L1244 558 L1265 564 L1263 578 L1257 583 C1250 627 1215 648 1175 657 C1149 665 1110 668 1088 661 C1080 645 1074 615 1072 596 Z');
+export const harborMarket=polygon([8,145,25,132,73,120,131,94,100,65,99,55,110,53,169,68,155,45,129,20,
+  128,12,139,9,195,25,288,48,329,70,369,102,421,132,440,145,438,155,414,158,400,188,
+  390,221,390,259,403,271,396,287,359,290,338,300,203,322,163,319,155,308,100,306,68,295,
+  51,269,43,249,48,214,63,186,55,157,20,158]);
+export const harborWorkshop=polygon([383,100,390,55,405,17,418,0,688,0,733,25,770,52,786,84,
+  791,95,774,125,758,136,732,130,713,127,704,141,698,176,691,208,720,228,747,254,
+  739,271,711,279,595,281,559,276,534,278,524,265,556,224,544,209,495,215,
+  468,222,432,211,406,192,397,173,414,159,439,155,441,144,416,122]);
+export const boatHull=new Path2D('M985 451 Q985 432 1003 417 Q1017 392 1045 378 Q1071 364 1106 363 Q1131 350 1161 348 L1167 352 Q1156 358 1151 371 L1185 386 Q1219 360 1266 357 L1273 360 Q1256 366 1234 402 L1257 413 L1252 419 L1223 419 L1235 433 L1229 438 L1207 426 Q1195 453 1168 465 L1132 477 L1138 486 L1127 494 L1106 490 L1086 501 L1074 498 L1061 480 L1032 481 Q1001 493 990 475 Q984 466 985 451 Z');
 export function rect(p:Point,x:number,y:number,w:number,h:number):boolean {
   return p.x>=x && p.x<x+w && p.y>=y && p.y<y+h;
 }

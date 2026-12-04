@@ -35,7 +35,7 @@ export async function checkGrowth({cmd,evaluate,until,tap,control,ground,state,s
   await tap(await ground(541,120));await until("!!document.querySelector('[aria-label=青芽种子铺]')",'open seed shop');
   await locked('item-3',/9\s*\/\s*10/);
   await control('close');await go('海上避难所');
-  await tap(await ground(946,145));await until("!!document.querySelector('[aria-label=科技工坊]')",'open locked workshop');
+  await tap(await ground(624,177));await until("!!document.querySelector('[aria-label=科技工坊]')",'open locked workshop');
   await locked('buy-machine-2',/9\s*\/\s*18/);
   assert.doesNotMatch(await evaluate("document.querySelector('[data-lock=buy-machine-2]').textContent"),/星元|上限/);
   assert.equal(await evaluate(state+'.starCredits'),900);
@@ -86,7 +86,7 @@ export async function checkWorkshop({cmd, evaluate, until, tap, control, ground,
   await until("document.querySelector('#place').innerText==='海上避难所'", 'travel to workshop');
   // The lamp finishes fading just before field input is enabled again.
   await new Promise(done=>setTimeout(done,650));
-  await tap(await ground(946, 145));
+  await tap(await ground(498, 114));
   await until("document.querySelector('[aria-label=科技工坊]')?.offsetWidth>0", 'open workshop', 10000);
   const displayed="!!document.querySelector('dialog.workshop-purchase:modal')";
   const funds=async()=>evaluate(`[${state}.starCredits,${state}.machineCounts[2],${state}.machineCounts[1]]`);

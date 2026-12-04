@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8"><title>Harbor fish regression</title>
+<!-- Start npm run dev, then open /tests/harbor-fish.html. Uses the game's real sprites and mask. -->
+<pre id="result">Sampling fish…</pre>
+<script type="module">
+import {HarborFish} from '../src/render/harbor-fish.ts';
+
+async function inspect() {
+  const images = {};
+  for (const key of ['harbor-motion', 'reef-fish']) {
+    const image = new Image();
+    image.src = '/assets/art/scene-motion/' + key + '.png';
+    await image.decode();
+    images[key] = image;
+  }
+  function canvas(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return c.getContext('2d', {willReadFrequently: true});
+  }
+  const mask = images['harbor-motion'], map = canvas(mask.width, mask.height);
+  map.drawImage(mask, 0, 0);
+  const pixels = map.getImageData(0, 0, mask.width, mask.height).data;
+  const width = 1280, height = 720, covered = new Uint16Array(width * height);
+  const harbor = new HarborFish({image: key => images[key]});
+  const draw = harbor.drawFish.bind(harbor), body = canvas(1, 1), recorder = canvas(1, 1);
+  // Exclude the ambient shadow and surface rings. Both submerged and surfaced bodies use drawImage.
+  body.fill = body.stroke = () => {};
+  const fish = [], species = new Set();
+  harbor.drawFish = (_context, ...args) => fish.push(args);
+  let count, minVisible = Infinity, samples = 0;
+  for (let step = 0; step <= 1440; step++) {
+    const time = step / 10;
+    fish.length = 0;
+    harbor.drawHarbor(recorder, time, true);
+    count ??= fish.length;
+    if (!count || count !== fish.length) throw Error(`Fish count changed at ${time}s`);
+    // Walk front to back so opaque pixels in front of each individual are accounted for.
+    for (let j = fish.length - 1; j >= 0; j--) {
+      const [kind, x, y, w, ...pose] = fish[j];
+      species.add(kind);
+      const r = Math.ceil(w * .84 + 5), side = 2 * r, ox = Math.floor(x) - r, oy = Math.floor(y) - r;
+      if (body.canvas.width < side) body.canvas.width = body.canvas.height = side;
+      body.clearRect(0, 0, side, side);
+      draw(body, kind, x - ox, y - oy, w, ...pose);
+      const rgba = body.getImageData(0, 0, side, side).data;
+      let visible = 0, bodyPixels = 0;
+      for (let py = 0; py < side; py++) for (let px = 0; px < side; px++) {
+        const alpha = rgba[4 * (px + py * side) + 3];
+        if (alpha < 32) continue;
+        bodyPixels++;
+        const xx = ox + px, yy = oy + py, p = xx + yy * width;
+        const mx = Math.floor((xx + .5) / 5 + .5), my = Math.floor((yy + .5) / 5 + .5);
+        if (xx < 0 || yy < 0 || xx >= width || yy >= height || pixels[(mx + my * mask.width) * 4] !== 2)
+          throw Error(`${kind} #${j} entered shore/coral at (${xx},${yy}), ${time}s`);
+        if (covered[p] !== step + 1) visible++;
+        if (alpha >= 128) covered[p] = step + 1;
+      }
+      if (!visible) throw Error(`${kind} #${j} disappeared at ${time}s`);
+      if (visible * 2 < bodyPixels) throw Error(`${kind} #${j} was mostly hidden at ${time}s`);
+      minVisible = Math.min(minVisible, visible);
+      samples++;
+    }
+  }
+  if (species.has('blue')) throw Error('The removed blue tang is back');
+  return `${count} fish, ${samples} poses, at least ${minVisible} visible body pixels per fish`;
+}
+const result = document.querySelector('#result');
+try { result.textContent = 'PASS ' + await inspect(); }
+catch (e) { result.textContent = 'FAIL ' + e.message; throw e; }
+</script>

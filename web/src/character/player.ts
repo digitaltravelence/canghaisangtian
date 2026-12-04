@@ -23,6 +23,7 @@ export class Player implements Point {
   entranceAge=-1;
   threshold=0;
   action:Work|null=null;
+  private turns:Point[]=[];
   private arrived:(()=>void)|undefined;
   private inside:(()=>void)|undefined;
   get locked():boolean {return this.action !== null || this.entranceAge>=0;}
@@ -56,18 +57,21 @@ export class Player implements Point {
     }
     if(this.entranceAge>=1.56)this.entranceAge=-1;
   }
-  walkTo(point:Point,onArrival?:()=>void):void {
+  walkTo(point:Point,onArrival?:()=>void,turns:Point[]=[]):void {
     if(this.locked) return;
     this.destination={...point};
-    this.arrived=onArrival; this.walking=true;
+    this.turns=turns;this.arrived=onArrival; this.walking=true;
     this.markerAge=0; this.arrivalAge=Infinity;
+    this.faceTravel(this.turns[0]??point);
+  }
+  private faceTravel(point:Point):void {
     const dx=point.x-this.x,dy=point.y-this.y;
     if(Math.abs(dx)>3) this.flip=dx<0;
     this.back=dy < -Math.abs(dx)*.3;
   }
   stop():void {
     if(this.locked) return;
-    this.walking=false; this.arrived=undefined; this.destination={x:this.x,y:this.y};
+    this.walking=false; this.turns=[];this.arrived=undefined; this.destination={x:this.x,y:this.y};
     this.markerAge=Infinity; this.arrivalAge=Infinity;
   }
   work(kind:WorkKind,target:Point,duration:number,onComplete:()=>void):void {
@@ -89,11 +93,14 @@ export class Player implements Point {
       return;
     }
     if(!this.walking) return;
-    const dx=this.destination.x-this.x,dy=this.destination.y-this.y;
+    const next=this.turns[0]??this.destination;
+    const dx=next.x-this.x,dy=next.y-this.y;
     const distance=Math.hypot(dx,dy),step=Math.min(distance,328*dt);
     if(distance>.001){this.x+=dx*step/distance; this.y+=dy*step/distance; this.stride+=step/124;}
     if(distance-step<.01){
-      this.x=this.destination.x; this.y=this.destination.y; this.walking=false; this.arrivalAge=0;
+      this.x=next.x;this.y=next.y;
+      if(this.turns.length){this.turns.shift();this.faceTravel(this.turns[0]??this.destination);return;}
+      this.walking=false; this.arrivalAge=0;
       const done=this.arrived; this.arrived=undefined; done?.();
     }
   }

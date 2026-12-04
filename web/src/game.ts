@@ -200,7 +200,7 @@ export class Game {
         this.travelTime=Math.max(0,this.travelTime-dt);
         if(this.switching && this.travelTime<=.5){
           this.switching=false;this.scene=this.scene==='harbor'?'farm':'harbor';
-          this.player.reset(this.scene==='farm'?{x:1040,y:493}:{x:626,y:455});
+          this.player.reset(this.scene==='farm'?{x:1040,y:493}:{x:477,y:508});
           this.player.flip=this.scene==='farm';
           this.farm.state.hasTraveled=true;this.save();
           this.tell(this.scene==='harbor'?'百年以后，昔日的山谷成了大海。':'回到了云岫农场。');
@@ -294,7 +294,7 @@ export class Game {
       this.field(h.index,h.kind==='care');return;
     }
     if(h.kind==='building'&&old.kind==='building'&&h.id===old.id){this.building(h.id);return;}
-    if(h.kind==='ground'&&old.kind==='ground'){this.show('');this.player.walkTo(p);}
+    if(h.kind==='ground'&&old.kind==='ground'){this.show('');this.walkTo(p);}
   }
   private sow(i:number) {
     if(this.farm.sow(i,this.seed,this.now,this.premium)){
@@ -373,10 +373,14 @@ export class Game {
       });
     });
   }
+  private walkTo(point:Point,onArrival?:()=>void){
+    const route=this.scene==='harbor'?this.world.harborRoute(this.player,point):[];
+    if(route)this.player.walkTo(point,onArrival,route);
+  }
   private building(id:Extract<WorldHit,{kind:'building'}>['id']){
     this.show('');
     if(id==='fishing-boat'){this.scene='fishing';this.rod.reset();this.tool='hand';return;}
-    this.tool='hand';this.player.walkTo(buildingDoor(id),()=>{
+    this.tool='hand';this.walkTo(buildingDoor(id),()=>{
       if(id==='home'){this.player.enterHouse(()=>{this.scene='house';this.revision++;});}
       else if(id==='leaveHouse'){this.scene='farm';this.player.reset({x:303,y:236});this.player.flip=false;}
       else this.show(id);
