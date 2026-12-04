@@ -2,8 +2,9 @@ import type { Point } from '../character/player.js';
 import {bed,fieldPoint} from '../automation/geometry.js';
 import {harborPaving} from './harbor-layout.js';
 export {bed,fieldPoint};
-export type Scene = 'farm'|'house'|'harbor'|'fishing';
-export type Building = 'home'|'supply'|'grain'|'leaveHouse'|'bed'|'harbor'|'tech'|'fishing-boat'|'seed-depot'|'cultivation';
+export type HarborRoom = 'cottage'|'workshop';
+export type Scene = 'farm'|'house'|'harbor'|'fishing'|HarborRoom;
+export type Building = 'home'|'supply'|'grain'|'leaveHouse'|'bed'|'harbor'|'tech'|'fishing-boat'|'seed-depot'|'cultivation'|HarborRoom;
 export type WorldHit = {kind:'plot'|'care';index:number} | {kind:'building';id:Building} | {kind:'ground'} | {kind:'none'};
 export const W=1280,H=720;
 export function approachPlot(i:number,playerX:number,care=false):Point {
@@ -16,7 +17,8 @@ export function groundAt(point:Point):number {
 }
 const doors:Record<Building,Point> = {
   home:{x:303,y:236},supply:{x:542,y:280},grain:{x:865,y:287},leaveHouse:{x:880,y:402},bed:{x:943,y:481},
-  harbor:{x:286,y:324},tech:{x:646,y:290},'fishing-boat':{x:745,y:469},'seed-depot':{x:977,y:604},cultivation:{x:951,y:477}
+  harbor:{x:286,y:324},workshop:{x:646,y:290},cottage:{x:1042,y:294},tech:{x:746,y:536},
+  'fishing-boat':{x:745,y:469},'seed-depot':{x:977,y:604},cultivation:{x:951,y:477}
 };
 export const buildingDoor=(id:Building):Point=>({...doors[id]});
 export function polygon(xy:readonly number[]):Path2D {
@@ -27,6 +29,8 @@ export const walkable:Record<Scene,Path2D> = {
   farm:polygon([10,310,272,242,420,267,630,268,750,271,916,276,978,307,943,365,1022,408,1170,454,1165,568,1002,643,350,657,40,543]),
   harbor:polygon(harborPaving),
   house:polygon([455,451,596,408,890,393,944,414,997,565,984,686,411,686,409,551]),
+  cottage:polygon([240,637,394,579,566,569,649,542,810,540,807,614,850,661,795,701,260,701]),
+  workshop:polygon([330,489,620,427,774,427,780,563,896,591,887,670,801,701,340,701,321,604,272,551]),
   fishing:new Path2D(),
 };
 export const shopOutlines = [
@@ -47,6 +51,13 @@ export const harborWorkshop=polygon([383,100,390,55,405,17,418,0,688,0,733,25,77
   739,271,711,279,595,281,559,276,534,278,524,265,556,224,544,209,495,215,
   468,222,432,211,406,192,397,173,414,159,439,155,441,144,416,122]);
 export const boatHull=new Path2D('M985 451 Q985 432 1003 417 Q1017 392 1045 378 Q1071 364 1106 363 Q1131 350 1161 348 L1167 352 Q1156 358 1151 371 L1185 386 Q1219 360 1266 357 L1273 360 Q1256 366 1234 402 L1257 413 L1252 419 L1223 419 L1235 433 L1229 438 L1207 426 Q1195 453 1168 465 L1132 477 L1138 486 L1127 494 L1106 490 L1086 501 L1074 498 L1061 480 L1032 481 Q1001 493 990 475 Q984 466 985 451 Z');
+// Trace the cottage facade and its steps. The fountain on its left is a separate landmark.
+export const harborCottage=polygon([916,180,927,151,945,123,969,94,998,77,1021,78,
+  1044,94,1070,93,1090,80,1121,77,1143,84,1174,91,1200,119,1221,140,
+  1246,158,1248,199,1235,223,1215,230,1181,234,1148,249,1125,278,
+  1037,278,1048,255,1028,246,1003,233,957,228,933,217]);
+// The holographic shopkeeper, including its arms but excluding the adjacent touch screen.
+export const workshopSeller=new Path2D('M973 398 Q975 371 997 366 Q1022 360 1035 382 Q1049 405 1034 407 L1020 408 Q1029 425 1043 427 Q1053 430 1061 423 Q1059 435 1045 436 L1058 437 Q1051 444 1039 441 L1023 434 L1035 449 L1028 447 L1017 435 L1025 453 L1020 451 L1012 434 L1014 437 L992 436 L989 441 L986 441 L991 427 L982 435 Q970 443 957 435 L952 425 Q968 431 979 421 L988 408 Q971 410 973 398 Z');
 export function rect(p:Point,x:number,y:number,w:number,h:number):boolean {
   return p.x>=x && p.x<x+w && p.y>=y && p.y<y+h;
 }

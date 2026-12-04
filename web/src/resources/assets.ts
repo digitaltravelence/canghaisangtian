@@ -9,12 +9,12 @@ export type ActionSound = typeof actionSounds[number];
 export type AudioClip = ActionSound | 'pasture' | 'drone-flight';
 
 const artwork: Record<string, string[]> = {
-  scenes: ['farm', 'house', 'port'],
+  scenes: ['farm', 'house', 'port', 'coral-cottage', 'tech-workshop', 'harbor-salvager'],
   farming: ['farmer', 'items', 'spade', 'watering-can', 'soil', 'turf', 'plants', 'ripe-wheat', 'garden-crops', 'harvest-glove'],
   automation: ['seed-depot', 'seed-cradle', 'seed-bay-deck', 'field-fleet'],
   fishing: ['fishing-bay', 'fishing-skiff', 'fishing-catches'],
   'scene-motion': ['clear-sky', 'farm-open-sky', 'farm-sky-window', 'farm-clouds', 'farm-shadow-field',
-    'harbor-motion', 'reef-fish', 'window-valley', 'room-sky',
+    'harbor-motion', 'reef-fish', 'cottage-bot', 'window-valley', 'room-sky',
     'flight-window', 'window-flowers', 'trailing-vine', 'curtain-left', 'curtain-right',
     'farm-plant-underlay', 'farm-plant-parts'],
 };

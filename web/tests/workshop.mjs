@@ -1,5 +1,47 @@
 import assert from 'node:assert/strict';
 
+const inRoom = name => "document.querySelector('#place')?.textContent===" + JSON.stringify(name) + " && !document.querySelector('#travel-light.room-fade')";
+const shopOpen = "!!document.querySelector('[role=dialog][aria-label=科技工坊]')";
+
+async function enterWorkshop({tap, ground, until}) {
+  await tap(await ground(624, 177));
+  await until(inRoom('科技工坊'), 'enter the workshop from the harbor');
+}
+
+async function talkToVendor({tap, ground, until}) {
+  await tap(await ground(1007, 390));
+  await until(shopOpen, 'talk to the holographic sales robot');
+}
+
+async function checkCottage({cmd, tap, ground, until, evaluate, screen}) {
+  await tap(await ground(1090, 187));
+  await until(inRoom('珊瑚小屋'), 'enter the coral cottage');
+  // Observe the coordinates actually drawn on the world canvas. Furniture movement cannot
+  // satisfy the test on behalf of a missing or stationary robot.
+  await evaluate(`(() => {
+    const original = CanvasRenderingContext2D.prototype.drawImage;
+    window.robotRange = {left:Infinity, right:-Infinity, top:Infinity, bottom:-Infinity};
+    CanvasRenderingContext2D.prototype.drawImage = function(image, ...args) {
+      if (this.canvas.id === 'world' && image.src?.endsWith('/cottage-bot.png')) {
+        const [x, y] = args.length > 4 ? args.slice(4) : args;
+        const r = window.robotRange;
+        r.left = Math.min(r.left, x); r.right = Math.max(r.right, x);
+        r.top = Math.min(r.top, y); r.bottom = Math.max(r.bottom, y);
+      }
+      return original.call(this, image, ...args);
+    };
+    window.stopRobotProbe = () => { CanvasRenderingContext2D.prototype.drawImage = original; };
+  })()`);
+  try {
+    await until('robotRange.right-robotRange.left > 24 && robotRange.bottom-robotRange.top > 1', 'robot drifts across the room and bobs', 20000);
+    assert.ok(await evaluate('robotRange.bottom-robotRange.top < 28'), 'vertical bob stays gentle');
+    await screen('coral-cottage');
+  } finally { await evaluate('stopRobotProbe()'); }
+  await cmd('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+  await cmd('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+  await until(inRoom('海上避难所'), 'Escape returns to the harbor');
+}
+
 export async function checkGrowth({cmd,evaluate,until,tap,control,ground,state,screen}){
   await cmd('Emulation.setTouchEmulationEnabled',{enabled:false});
   await cmd('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
@@ -35,11 +77,11 @@ export async function checkGrowth({cmd,evaluate,until,tap,control,ground,state,s
   await tap(await ground(541,120));await until("!!document.querySelector('[aria-label=青芽种子铺]')",'open seed shop');
   await locked('item-3',/9\s*\/\s*10/);
   await control('close');await go('海上避难所');
-  await tap(await ground(624,177));await until("!!document.querySelector('[aria-label=科技工坊]')",'open locked workshop');
+  await enterWorkshop({tap,ground,until});await talkToVendor({tap,ground,until});
   await locked('buy-machine-2',/9\s*\/\s*18/);
   assert.doesNotMatch(await evaluate("document.querySelector('[data-lock=buy-machine-2]').textContent"),/星元|上限/);
   assert.equal(await evaluate(state+'.starCredits'),900);
-  await control('close');await go('云岫农场');
+  await control('close');await control('leave-room');await until(inRoom('海上避难所'),'leave workshop');await go('云岫农场');
   await tap(await ground(179,334));await until(state+'.harvestCount===10','qualifying harvest committed',12000);
   await until(popup,'10th harvest opens the unlock dialog');
   assert.match(await evaluate("document.querySelector('dialog.unlock-notice').innerText"),/青菜种子已解锁！/);
@@ -86,8 +128,16 @@ export async function checkWorkshop({cmd, evaluate, until, tap, control, ground,
   await until("document.querySelector('#place').innerText==='海上避难所'", 'travel to workshop');
   // The lamp finishes fading just before field input is enabled again.
   await new Promise(done=>setTimeout(done,650));
-  await tap(await ground(498, 114));
-  await until("document.querySelector('[aria-label=科技工坊]')?.offsetWidth>0", 'open workshop', 10000);
+  await checkCottage({cmd,tap,ground,until,evaluate,screen});
+  await enterWorkshop({tap,ground,until});
+  assert.equal(await evaluate(shopOpen),false,'entering the building does not buy or open the shelves');
+  for (const [x,y] of [[960,386], [987,367], [440,350]]) {
+    await tap(await ground(x,y));
+    assert.equal(await evaluate("document.querySelector('#world').style.cursor"),'default','only the vendor has an interaction cursor here');
+    assert.equal(await evaluate(shopOpen),false,'the counter and display models do not open the shop');
+  }
+  await screen('tech-workshop');
+  await talkToVendor({tap,ground,until});
   const displayed="!!document.querySelector('dialog.workshop-purchase:modal')";
   const funds=async()=>evaluate(`[${state}.starCredits,${state}.machineCounts[2],${state}.machineCounts[1]]`);
   const pressKey=async(key,code)=>{

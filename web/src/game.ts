@@ -5,13 +5,14 @@ import { SaveStore, type SlotSummary } from './storage/save.js';
 import { Fleet } from './automation/fleet.js';
 import { Assets } from './resources/assets.js';
 import { Player, type Point } from './character/player.js';
-import { World, bed, approachPlot, buildingDoor, type WorldHit } from './render/world.js';
+import { World, bed, approachPlot, buildingDoor, type WorldHit, type Scene } from './render/world.js';
+import type { HarborRoom } from './render/terrain.js';
 import { Mixer } from './audio/mixer.js';
 import { Rod } from './fishing/rod.js';
 import { connectPointer } from './input/pointer.js';
 import { Hud } from './ui/hud.js';
 
-export type Scene = 'farm'|'harbor'|'house'|'fishing';
+export type { Scene };
 export type Tool = 'hand'|'harvest'|'shovel'|'water'|'feed'|'seed';
 export type ManualTool = Exclude<Tool,'hand'|'harvest'>;
 export type Panel = ''|'tools'|'seeds'|'bag'|'machines'|'catches'|'settings'|'help'|'supply'|'grain'|'harbor'|'tech'|'seed-depot'|'cultivation'|'progress'|'expand'|'remove'|'bed';
@@ -54,6 +55,7 @@ export class Game {
   private returnPanel: Panel = '';
   private travelTime = 0;
   private switching = false;
+  private roomTransition: {scene:HarborRoom|'harbor'; at:Point; elapsed:number} | null = null;
   private lastCursor = '';
   private viewportFocus = true;
   private nextPaint = 0;
@@ -61,7 +63,9 @@ export class Game {
   private cursorRevision = -1;
   private cursorSecond = -1;
   get tray() { return trayPanels.includes(this.panel); }
-  get busy() { return this.player.locked || this.travelTime > 0; }
+  get inHarborRoom() { return this.scene==='workshop'||this.scene==='cottage'; }
+  get inFuture() { return this.scene==='harbor'||this.inHarborRoom||this.scene==='fishing'; }
+  get busy() { return this.player.locked || this.travelTime > 0 || !!this.roomTransition; }
   get readyForUnlockNotice(){
     return this.viewportFocus && !this.busy && !this.player.walking && !this.pressed && this.scene!=='fishing';
   }
@@ -100,7 +104,7 @@ export class Game {
     this.farm=new Farm(state);
     this.fleet=this.createFleet();
     this.flightSaveDue=0;
-    this.travelTime=0;this.switching=false;
+    this.travelTime=0;this.switching=false;this.roomTransition=null;
     this.manual=-1;this.walkingPlot=-1;this.removeStamp='';
     this.scene='farm';this.panel='';this.returnPanel='';this.activePlot=-1;
     this.tool='hand';this.seed=0;this.premium=false;
@@ -173,7 +177,7 @@ export class Game {
   }
   back(){
     if(this.busy||this.ui.back())return;
-    if(this.panel)this.close();else if(this.scene==='fishing')this.leaveFishing();else this.equip('hand');
+    if(this.panel)this.close();else if(this.scene==='fishing')this.leaveFishing();else if(this.inHarborRoom)this.leaveRoom();else this.equip('hand');
   }
   equip(tool:Tool, seed=this.seed, premium=this.premium) {
     if(this.busy)return;
@@ -186,6 +190,14 @@ export class Game {
     this.equip('hand');this.travelTime=.9;this.switching=true;this.sound.play('travel');
   }
   leaveFishing() { this.scene='harbor';this.rod.reset();this.panel='';this.revision++; }
+  leaveRoom() {
+    if(this.busy || (this.scene!=='workshop'&&this.scene!=='cottage'))return;
+    this.changeRoom('harbor',buildingDoor(this.scene));
+  }
+  private changeRoom(scene:HarborRoom|'harbor',at:Point) {
+    this.equip('hand');
+    this.roomTransition={scene,at,elapsed:0};
+  }
   useRod() { if(this.scene==='fishing'&&!this.panel){this.rod.use();this.revision++;} }
   private get snapshot() {
     return { scene:this.scene, farm:this.farm, player:this.player, fleet:this.fleet, now:this.now,
@@ -199,12 +211,21 @@ export class Game {
       if(this.travelTime>0){
         this.travelTime=Math.max(0,this.travelTime-dt);
         if(this.switching && this.travelTime<=.5){
-          this.switching=false;this.scene=this.scene==='harbor'?'farm':'harbor';
+          this.switching=false;this.scene=this.inFuture?'farm':'harbor';
           this.player.reset(this.scene==='farm'?{x:1040,y:493}:{x:477,y:508});
           this.player.flip=this.scene==='farm';
           this.farm.state.hasTraveled=true;this.save();
           this.tell(this.scene==='harbor'?'百年以后，昔日的山谷成了大海。':'回到了云岫农场。');
         }
+      }
+      const room=this.roomTransition;
+      if(room){
+        room.elapsed+=dt;
+        if(room.elapsed>=.24 && this.scene!==room.scene){
+          this.scene=room.scene;this.player.reset(room.at);this.setHover(undefined);this.revision++;
+          if(this.scene==='workshop')this.tell('点击右侧柜台的全息机器人选购农场科技。');
+        }
+        if(room.elapsed>=.48)this.roomTransition=null;
       }
       const watching=this.viewportFocus && this.scene==='farm' && !this.panel && !this.travelTime && this.player.entranceAge<0 && !this.ui.unlockNoticeOpen;
       const steps=Math.max(1,Math.ceil(dt*30));
@@ -230,7 +251,11 @@ export class Game {
       }
       this.ui.update();
       const overlay=document.getElementById('travel-light');
-      if(overlay)overlay.style.opacity=this.travelTime>0?String(Math.max(0,1-Math.abs(this.travelTime-.48)/.42)):'0';
+      if(overlay){
+        overlay.classList.toggle('room-fade',!!room);
+        const opacity=room?1-Math.abs(room.elapsed-.24)/.24:1-Math.abs(this.travelTime-.48)/.42;
+        overlay.style.opacity=String(Math.max(0,opacity));
+      }
     }
     requestAnimationFrame(t=>this.frame(t));
   }
@@ -383,6 +408,7 @@ export class Game {
     this.tool='hand';this.walkTo(buildingDoor(id),()=>{
       if(id==='home'){this.player.enterHouse(()=>{this.scene='house';this.revision++;});}
       else if(id==='leaveHouse'){this.scene='farm';this.player.reset({x:303,y:236});this.player.flip=false;}
+      else if(id==='workshop'||id==='cottage')this.changeRoom(id,id==='workshop'?{x:722,y:590}:{x:627,y:638});
       else this.show(id);
       this.revision++;
     });

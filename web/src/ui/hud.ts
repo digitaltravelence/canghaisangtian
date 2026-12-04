@@ -6,7 +6,7 @@ import { WorkshopPurchase } from './workshop-purchase.js';
 import { UnlockNotice } from './unlock-notice.js';
 import { SaveSlots } from './save-slots.js';
 
-const sceneNames={farm:'云岫农场',house:'山景农舍',harbor:'海上避难所',fishing:'潮汐海钓'};
+const sceneNames={farm:'云岫农场',house:'山景农舍',harbor:'海上避难所',fishing:'潮汐海钓',workshop:'科技工坊',cottage:'珊瑚小屋'};
 // These controls play their own cue when the corresponding game action succeeds.
 const actionCues=new Set(['till','remove','travel','rod','sleep','confirm-trade','confirm-machine',
   'deposit','incubate','collect','mute-effects','mute-master']);
@@ -194,6 +194,7 @@ export class Hud {
       case 'overview':g.world.toggleOverview();return;
       case 'rod':g.useRod();return;
       case 'dock':g.leaveFishing();return;
+      case 'leave-room':g.leaveRoom();return;
       case 'till':g.till();return;
       case 'remove':g.remove();return;
       case 'sleep':f.rest();g.sound.play('sleep');g.save();g.close();g.tell('天亮了，去看看田里的收成吧。');return;
@@ -240,7 +241,7 @@ export class Hud {
       this.milestoneTimer=window.setTimeout(()=>{ribbon.hidden=true;},9000);
     }
     this.text('place',sceneNames[g.scene]); this.text('day',fishing?'珊瑚外湾 · 潜艇出钓':
-      (g.scene==='harbor'?'2126 · 百年后':'2026 · 现代')+'　 第 '+f.day(g.now)+' 天');
+      (g.inFuture?'2126 · 百年后':'2026 · 现代')+'　 第 '+f.day(g.now)+' 天');
     this.text('cash','现钱 '+st.cash);this.text('stars','星元 '+st.starCredits);
     if(this.lastRev!==g.revision){
       const goal=growthGoal(f);
@@ -249,7 +250,7 @@ export class Hud {
       this.el('goal').setAttribute('aria-label','农场成长 · '+goal.title+'。'+goal.detail);
     }
     const mark=this.el('farm-mark');if(mark.dataset.scene!==g.scene){
-      mark.innerHTML=image(g,fishing?'catch':g.scene==='harbor'?'tool':'crop',fishing?0:g.scene==='harbor'?7:0);mark.dataset.scene=g.scene;
+      mark.innerHTML=image(g,fishing?'catch':g.inFuture?'tool':'crop',!fishing&&g.inFuture?7:0);mark.dataset.scene=g.scene;
     }
     this.el('goal').hidden=fishing||!!g.panel;
     this.text('overview',g.world.overview?'近景':'全景');this.el('overview').hidden=fishing||!!g.panel;
@@ -266,9 +267,10 @@ export class Hud {
         bar.innerHTML=`<div><b>${labels[phase]}</b><small>${detail}</small></div>`+
           button(['idle','caught','missed'].includes(phase)?'抛竿':'提竿','rod','primary',phase==='haul'||phase==='cast')+button('返回码头','dock');
       }else{
-        const buttons=([['铲子','tool-shovel',0,'shovel'],['种袋','open-seeds',1,'seed'],['水壶','tool-water',2,'water'],['化肥','tool-feed',3,'feed'],['背包','open-bag',4,''],[g.scene==='harbor'?'回到农场':'时空怀表','travel',5,'']] as const)
+        const buttons=([['铲子','tool-shovel',0,'shovel'],['种袋','open-seeds',1,'seed'],['水壶','tool-water',2,'water'],['化肥','tool-feed',3,'feed'],['背包','open-bag',4,''],[g.inFuture?'回到农场':'时空怀表','travel',5,'']] as const)
           .filter((_,i)=>g.scene==='farm'||i>=4);
         bar.innerHTML=buttons.map(([label,act,id,tool])=>button(image(g,'tool',id)+'<span>'+label+'</span>',act,g.tool===tool?'selected':'')).join('');
+        if(g.inHarborRoom)bar.insertAdjacentHTML('afterbegin',button('返回码头','leave-room'));
       }
     }
     const h=g.hover;let hint='';
@@ -285,6 +287,7 @@ export class Hud {
           hint=CROPS[p.cropId].name+' · '+(left?left+' 秒后成熟':'已成熟，点击采收')+(p.fertilized?' · 已施肥':'');}
       }
     }
+    if(!g.panel&&g.scene==='workshop'&&h.kind==='building'&&h.id==='tech')hint='全息售货员 · 选购农场科技';
     this.text('prompt',hint);this.el('prompt').hidden=!hint||!!toast;
     const market=['supply','grain','harbor'].includes(g.panel);
     const changed=!this.editing && (market ? this.marketChanged():this.lastRev!==g.revision && (g.panel!=='settings'||this.slots.open));

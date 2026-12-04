@@ -134,8 +134,8 @@ export class Fleet {
     }
     return changed;
   }
-  private step(dt: number, now: number, manual: number): boolean {
-    this.time += dt;
+  private step(elapsed: number, now: number, manual: number): boolean {
+    this.time += elapsed;
     this.sync();
     this.seeders.prepare(this.drones, manual);
     this.claims.fill(null);
@@ -149,6 +149,8 @@ export class Fleet {
     }
     let changed = false;
     for (const d of this.drones) {
+      // Advance the entire harvest cycle, including travel and cutting, at 1.4×.
+      const dt = d.model === HARVEST ? elapsed * 1.4 : elapsed;
       d.age += dt;
       if (d.model === SEED) {
         if (this.seeders.update(d, dt, now, manual)) changed = true;

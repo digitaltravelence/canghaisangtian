@@ -54,6 +54,38 @@ interface PlantLayer {
 }
 
 const tuftRoots=[[.24,.43],[.74,.43],[.49,.74]] as const;
+const RADISH=1, CABBAGE=3, PUMPKIN=4;
+
+// The two side bulbs sit behind the middle one in the painted cluster.
+// Follow their equators so the bed shows through below each shoulder.
+function buriedRadishes(image:HTMLCanvasElement):HTMLCanvasElement {
+  const w=image.width,h=image.height;
+  const frame=surface(w,Math.ceil(h*.79)),g=context(frame);
+  g.scale(w,h);
+  g.beginPath();g.moveTo(0,0);g.lineTo(1,0);g.lineTo(1,.71);
+  g.bezierCurveTo(.84,.71,.76,.75,.67,.737);
+  g.bezierCurveTo(.60,.75,.59,.782,.50,.782);
+  g.bezierCurveTo(.42,.782,.37,.756,.33,.74);
+  g.bezierCurveTo(.26,.755,.17,.726,0,.718);
+  g.closePath();g.clip();g.drawImage(image,0,0,1,1);
+  return frame;
+}
+
+function pumpkinVines(image:HTMLCanvasElement):HTMLCanvasElement[] {
+  // Only the upper leaves and curling vine clear the shoulder of the fruit.
+  const hinge=Math.floor(image.height*.25);
+  return Array.from({length:9},(_,i)=>{
+    if(i===4)return image;
+    const frame=surface(image.width,image.height),g=context(frame);
+    g.drawImage(image,0,0);
+    g.clearRect(0,0,image.width,hinge);
+    for(let y=0;y<hinge;y++){
+      const shift=(i-4)*.9*(1-y/hinge)**2;
+      g.drawImage(image,0,y,image.width,1,shift,y,image.width,1);
+    }
+    return frame;
+  });
+}
 
 export class FieldLayer {
   private readonly soil:HTMLCanvasElement;
@@ -63,9 +95,17 @@ export class FieldLayer {
   private readonly crops=new Int8Array(36).fill(-1);
   private readonly layers:PlantLayer[]=[];
   private readonly bends=new Float32Array(108);
-  constructor(private readonly assets:Assets){this.soil=prepareSoil(assets.soil);}
+  private readonly radishes:HTMLCanvasElement;
+  private readonly pumpkins:HTMLCanvasElement[];
+  private readonly ripePumpkins:PlantLayer[]=[];
+  constructor(private readonly assets:Assets){
+    this.soil=prepareSoil(assets.soil);
+    this.radishes=buriedRadishes(assets.plant(RADISH,2));
+    this.pumpkins=pumpkinVines(assets.plant(PUMPKIN,2));
+  }
   private arrangePlants():void {
     this.layers.length=0;
+    this.ripePumpkins.length=0;
     for(let plot=0;plot<this.stages.length;plot++){
       const stage=this.stages[plot],crop=this.crops[plot];
       if(stage<0)continue;
@@ -82,11 +122,17 @@ export class FieldLayer {
           this.layers.push({plot,image,anchor,depth,width,height,bendIndex:plot*3+1,sparkle:rank===1});
         }
       }else{
-        const image=this.assets.plant(crop,stage),height=[19,32,45][stage];
-        const width=Math.min(42,height*image.width/image.height);
+        const original=this.assets.plant(crop,stage);
+        const image=crop===RADISH&&stage===2?this.radishes:original;
+        const scale=stage!==2?1:crop===CABBAGE?1.15:crop===PUMPKIN?1.25:1;
+        const fullHeight=[19,32,45][stage];
+        const width=scale*Math.min(42,fullHeight*original.width/original.height);
+        const height=scale*fullHeight*image.height/original.height;
         for(let tuft=0;tuft<tuftRoots.length;tuft++){
           const [u,v]=tuftRoots[tuft],anchor=fieldPoint(col+u,row+v);
-          this.layers.push({plot,image,anchor,depth:anchor.y,width,height,bendIndex:plot*3+tuft,sparkle:tuft===2&&stage===2});
+          const layer={plot,image,anchor,depth:anchor.y,width,height,bendIndex:plot*3+tuft,sparkle:tuft===2&&stage===2};
+          this.layers.push(layer);
+          if(crop===PUMPKIN&&stage===2)this.ripePumpkins.push(layer);
         }
       }
     }
@@ -105,7 +151,7 @@ export class FieldLayer {
       if(stage!==this.stages[i]||p.cropId!==this.crops[i]){
         this.stages[i]=stage;this.crops[i]=p.cropId;plantsChanged=true;
       }
-      if(stage<0)continue;
+      if(stage<0 || (p.cropId===PUMPKIN&&stage===2))continue;
       const at=bed(i);
       for(let j=0;j<3;j++){
         const phase=time*1.23-at.x*.013+at.y*.021+j*.23;
@@ -113,6 +159,11 @@ export class FieldLayer {
       }
     }
     if(plantsChanged)this.arrangePlants();
+    for(const layer of this.ripePumpkins){
+      const phase=time*1.23-layer.anchor.x*.013+layer.anchor.y*.021;
+      layer.image=this.pumpkins[Math.round(4+4*Math.sin(phase))];
+      this.bends[layer.bendIndex]=0;
+    }
     if(changed){
       const g=context(this.soilSurface);g.clearRect(0,0,920,252);
       g.save();g.translate(0,-286);

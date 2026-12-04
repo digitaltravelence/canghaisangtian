@@ -2,12 +2,12 @@ import type { Player,Point } from '../character/player.js';
 import type { Assets } from '../resources/assets.js';
 import {clamp,ease,ellipse,line} from './drawing.js';
 import {polygon} from './terrain.js';
+import {drawBirdWave} from './bird-wave.js';
 
 type Pose = readonly number[];
 const standing=[0,0,1,0,-9,-31,18,-31,0];
 const water:Pose[]=[standing,[.13,-3,.97,0,0,-35,14,-37,-18],[.29,3,.98,0,12,-48,23,-41,12],[.44,7,.94,0,15,-50,26,-42,42],[.66,9,.92,0,18,-48,27,-40,48],[.77,6,.95,0,15,-48,25,-41,34],[.88,2,.98,0,5,-40,20,-35,-5],[1,0,1,0,-9,-31,18,-31,0]];
 const pest:Pose[]=[standing,[.17,-6,.96,0,-3,-46,19,-39,-24],[.31,-7,.94,0,7,-62,24,-44,-40],[.44,6,.92,-2,17,-59,30,-43,-16],[.58,14,.81,0,21,-38,34,-32,18],[.66,12,.83,0,21,-37,33,-32,17],[.79,5,.96,-1,15,-49,25,-41,-32],[.88,1,.98,0,12,-51,23,-42,-45],[1,0,1,0,-9,-31,18,-31,-40]];
-const bird:Pose[]=[standing,[.14,-3,.88,1,-15,-33,20,-37,0],[.29,4,1.01,-4,2,-75,34,-61,0],[.41,7,.95,0,16,-60,40,-71,0],[.54,-3,.98,-3,-18,-72,24,-68,0],[.66,6,1.02,-5,10,-78,42,-66,0],[.76,9,.91,0,20,-56,36,-49,0],[.86,3,.97,0,0,-55,27,-47,0],[1,0,1,0,-9,-31,18,-31,0]];
 const nearCut=polygon([51,85,57,86,62,94,62,107,58,113,54,117,54,121,57,130,51,137,42,138,32,137,32,107,38,94]);
 const farCut=polygon([86,99,93,98,102,108,102,137,88,137,87,131,87,112]);
 const torsoMask=new Path2D();torsoMask.rect(0,0,122,180);torsoMask.addPath(nearCut);torsoMask.addPath(farCut);
@@ -69,25 +69,28 @@ function limb(g:CanvasRenderingContext2D,img:HTMLCanvasElement,a:Point,b:Point,
   g.scale(Math.max(.04,Math.hypot(b.x-a.x,b.y-a.y)/Math.hypot(ex-sx,ey-sy)),thickness);
   g.rotate(-Math.atan2(ey-sy,ex-sx));g.translate(-sx,-sy);g.clip(cut);g.drawImage(img,0,0);g.restore();
 }
-function arm(g:CanvasRenderingContext2D,img:HTMLCanvasElement,base:Point,wrist:Point,near:boolean,waving:boolean){
+function arm(g:CanvasRenderingContext2D,img:HTMLCanvasElement,base:Point,wrist:Point,near:boolean){
   const dx=wrist.x-base.x,dy=wrist.y-base.y,d=Math.max(.01,Math.hypot(dx,dy));
   const bend=(near?.65:-.55)*Math.sqrt(Math.max(0,13.4*13.4-d*d*.25));
   const elbow={x:(base.x+wrist.x)/2-dy/d*bend,y:(base.y+wrist.y)/2+dx/d*bend};
   limb(g,img,elbow,wrist,46,114,46,130,hand,near?.58:.48);
   limb(g,img,base,elbow,53,89,46,114,sleeve,near?.58:.48);
-  if(waving)for(let f=-1;f<=1;f++)line(g,wrist.x+f*1.3,wrist.y-1,wrist.x+f*2.2,wrist.y-4.4+Math.abs(f),'#edb080',1.8);
 }
 function careActor(g:CanvasRenderingContext2D,assets:Assets,p:Player):boolean {
   const w=p.action;
   if(!w || (w.kind!=='water'&&w.kind!=='bird'&&w.kind!=='pest'))return false;
   const u=clamp(w.age/w.duration);
-  const [,lean,scaleY,foot,nx,ny,fx,fy,angle]=poseAt(w.kind==='water'?water:w.kind==='pest'?pest:bird,u);
+  if(w.kind==='bird'){
+    drawBirdWave(g,assets,p.x,p.y,p.flip,u);
+    return true;
+  }
+  const [,lean,scaleY,foot,nx,ny,fx,fy,angle]=poseAt(w.kind==='water'?water:pest,u);
   const dir=p.flip?-1:1,rad=lean*radians;
   const target={x:(w.target.x-p.x)*dir,y:w.target.y-p.y};
   const joint=(x:number,y:number)=>({x:x*Math.cos(rad)-y*scaleY*Math.sin(rad),y:foot+x*Math.sin(rad)+y*scaleY*Math.cos(rad)});
   const img=assets.farmer(false,0),size=ease(u/.13)*(1-ease((u-.88)/.12));
   g.save();g.translate(p.x,p.y);g.scale(dir,1);
-  arm(g,img,joint(16,-47),{x:fx,y:fy},false,w.kind==='bird');
+  arm(g,img,joint(16,-47),{x:fx,y:fy},false);
   g.save();g.translate(0,foot);g.rotate(rad);g.scale(1,scaleY);
   const scale=106/img.height;
   g.translate(-img.width*scale/2,-106);g.scale(scale,scale);
@@ -107,15 +110,7 @@ function careActor(g:CanvasRenderingContext2D,assets:Assets,p:Player):boolean {
     g.restore();
   }
   if(w.kind==='pest')caughtBug(g,{x:nx,y:ny},angle,size,u,target);
-  arm(g,img,joint(-4,-50),{x:nx,y:ny},true,w.kind==='bird');
-  if(w.kind==='bird'){
-    const wave=ease((u-.2)/.09)*(1-ease((u-.72)/.12));
-    if(wave>.02){
-      g.strokeStyle='rgba(250,232,168,'+(.61*wave)+')';g.lineWidth=1.55;
-      g.beginPath();g.ellipse(nx-1,ny+1,8,10,0,187*radians,256*radians);g.stroke();
-      g.beginPath();g.ellipse(nx-2,ny+.5,11,12.5,0,198*radians,251*radians);g.stroke();
-    }
-  }
+  arm(g,img,joint(-4,-50),{x:nx,y:ny},true);
   g.restore();return true;
 }
 function pose(p:Player,assets:Assets,time:number,inside:boolean) {
