@@ -98,7 +98,7 @@ export class Assets {
   private seeds: HTMLCanvasElement[][] = [];
   private tools: HTMLCanvasElement[] = [];
   private catches: HTMLCanvasElement[] = [];
-  constructor(private readonly base = './assets/', readonly hasFarmMusic = false) {}
+  constructor(private readonly base = './assets/') {}
   private path(file: string): string { return this.base.replace(/\/?$/, '/') + file; }
   audioUrl(name: AudioClip): string { return this.path('audio/' + name + (name === 'farm-music' ? '.mp3' : '.wav')); }
   audioBytes(name: AudioClip): Promise<ArrayBuffer> {

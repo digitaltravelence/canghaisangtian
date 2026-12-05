@@ -14,7 +14,7 @@ export function observeGameAudio() {
   const arrayBuffer = Response.prototype.arrayBuffer;
   Response.prototype.arrayBuffer = async function() {
     const bytes = await arrayBuffer.call(this);
-    const name = this.url.match(/\/assets\/audio\/([^/]+)\.wav(?:\?|$)/)?.[1];
+    const name = this.url.match(/\/assets\/audio\/([^/]+)\.(?:wav|mp3)(?:\?|$)/)?.[1];
     if (name) files.set(fingerprint(bytes), name);
     return bytes;
   };
@@ -58,7 +58,7 @@ export function expectSounds(until, ...names) {
 }
 
 export async function checkGameAudio({cmd, evaluate, until, control, screen}) {
-  const flight = 'drone-flight', music = 'pasture';
+  const flight = 'drone-flight', music = 'farm-music';
   const level = (name, desired) => {
     const predicate = desired === 0 ? 'v.length===0' : 'v.length===1 && Math.abs(v[0]-'+desired+')<0.006';
     return until('((v)=>'+predicate+')(audioProbe.levels('+JSON.stringify(name)+'))', name+' loop at '+desired);

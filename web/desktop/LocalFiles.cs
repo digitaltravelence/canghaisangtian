@@ -33,7 +33,7 @@ internal sealed class LocalFiles : IDisposable
         if (musicPath != null && Path.IsPathRooted(musicPath) &&
             String.Equals(Path.GetExtension(musicPath), ".mp3", StringComparison.OrdinalIgnoreCase) && File.Exists(musicPath))
             files[FarmMusicUrl] = Path.GetFullPath(musicPath);
-        else if (!files.ContainsKey(FarmMusicUrl))
+        else
         {
             string userMusic = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                             "CanghaiFarmWeb", "farm-music.mp3");

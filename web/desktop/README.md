@@ -6,4 +6,4 @@
 
 桌面端只监听 `127.0.0.1:42739`，所有版本使用相同的来源地址与独立用户配置。更新游戏前先关闭应用，保留 `%LOCALAPPDATA%\CanghaiFarmWeb\Profile`。普通浏览器、其他设备或不同 Windows 用户之间通过游戏设置中的导入导出转移进度。
 
-要自定义农场和海上避难所的配乐，可将本机 MP3 放到 `%LOCALAPPDATA%\CanghaiFarmWeb\farm-music.mp3`，或在快捷方式的目标末尾追加 `--farm-music "D:\音乐\农场.mp3"`。进入农场时会按存档音量自动播放，穿越到码头时会接着播放。未配置时使用随游戏提供的配乐。
+桌面版进入游戏时按存档音量自动播放随包提供的《儿时的画》，切换场景时接着播放。要自定义全游戏的配乐，可将本机 MP3 放到 `%LOCALAPPDATA%\CanghaiFarmWeb\farm-music.mp3`，或在快捷方式的目标末尾追加 `--farm-music "D:\音乐\农场.mp3"`。快捷方式指定的文件优先。

@@ -70,8 +70,8 @@ try{
   await screen('farm');
   assert.deepEqual(await evaluate('audioProbe.starts'),[], 'no sources before the first gesture');
   await checkFieldInput({cmd,evaluate,until,mouse,tap,control,rect,ground,state,screen});
-  await expectSounds(until,'till','sow','ui-click','pasture');
-  assert.equal(await evaluate("audioProbe.levels('pasture').length"),1);
+  await expectSounds(until,'till','sow','ui-click','farm-music');
+  assert.equal(await evaluate("audioProbe.levels('farm-music').length"),1);
   const a=await ground(179,334);
   // Chrome bypasses the installed worker for a forced reload. Exercise an ordinary player refresh.
   await evaluate('window.preRefreshDocument=true');
@@ -97,10 +97,30 @@ try{
   assert.equal(await evaluate("document.querySelector('#trade-total').textContent"),'10');
   await control('confirm-trade');
   await until(state+'.cash===50 && '+state+'.stock[0]===2','sell exactly two wheat');await screen('market');await control('close');
+  const continuousScore = async () => {
+    assert.equal(await evaluate("audioProbe.starts.filter(s=>s==='farm-music').length"),1,'score continues from the same playback position');
+    assert.equal(await evaluate("audioProbe.levels('farm-music').filter(gain=>gain>0).length"),1);
+    assert.equal(await evaluate("audioProbe.starts.includes('pasture')"),false);
+  };
+  await continuousScore();
+  await tap(await ground(259,178));
+  await until("document.querySelector('#place').textContent==='山景农舍'",'enter the farmhouse');
+  await continuousScore();
+  await sleep(350); // Wait for the last frames of the doorway animation.
+  await tap(await ground(888,269));
+  await until("document.querySelector('#place').textContent==='云岫农场'",'exit the farmhouse');
   await control('travel');await until("document.querySelector('#place').innerText==='海上避难所'",'time travel');
+  await continuousScore();
   await sleep(650);await tap(await ground(220,222));
   await until("document.querySelector('[role=dialog]')?.ariaLabel==='码头收购摊'",'open the coral market');await control('close');
+  for(const [room,x,y] of [['科技工坊',624,177],['珊瑚小屋',1090,187]]){
+    await tap(await ground(x,y));
+    await until("document.querySelector('#place').textContent==="+JSON.stringify(room)+" && !document.querySelector('#travel-light.room-fade')",'enter '+room);
+    await continuousScore();await control('leave-room');
+    await until("document.querySelector('#place').textContent==='海上避难所' && !document.querySelector('#travel-light.room-fade')",'leave '+room);
+  }
   await tap(await ground(1081,415));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click the fishing submarine');
+  await continuousScore();
   await control('dock');await until("document.querySelector('#place').innerText==='海上避难所'",'return to coral harbor');
   await tap(await ground(1108,347));await until("document.querySelector('#place').innerText==='潮汐海钓'",'click the fishing sign');
   await control('rod');await until("document.querySelector('#bar b')?.innerText==='咬钩了！'",'fishing bite',19000);

@@ -10,10 +10,7 @@ async function start() {
   const text=loading.querySelector('span')!, progress=loading.querySelector('progress')!;
   try {
     const desktop = !!document.querySelector('meta[name="canghai-desktop"]');
-    const hasFarmMusic = desktop && await fetch('./assets/audio/farm-music.mp3', {method: 'HEAD', cache: 'no-store'})
-      .then(response => response.ok && response.headers.get('Content-Type')?.startsWith('audio/mpeg') === true)
-      .catch(() => false);
-    const assets=new Assets('./assets/', hasFarmMusic);
+    const assets=new Assets();
     await assets.load((done,total)=>{ progress.max=total; progress.value=done; });
     let storage:StorageLike;
     try { storage=window.localStorage; } catch {

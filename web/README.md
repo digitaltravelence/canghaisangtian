@@ -70,7 +70,7 @@ npm run package:desktop
 
 场景、角色、原有农具与音频由 Vite 从上一级的 `assets/` 目录读取。网页静态资源放在 `public/`，其中的[采收手套图集](public/assets/art/farming/harvest-glove.png)依次为张开和捏合两帧。场景采用 1280 × 720 的逻辑坐标。相机统一处理画面和输入坐标，按显示像素比调整缓冲区。田间提示按屏幕上的实际字体量宽和换行。静态地形和图集预处理后复用，环境动画使用可用的后台 Worker，打开模态界面会降低背后场景的绘制频率。
 
-配乐和动作音效均已随仓库提供，可直接构建。只改配乐时，在安装了 NumPy 的 Python 3 环境中从仓库根目录运行 `python tools/pastoral_score.py`。脚本按乐谱读取 `tools/score_samples/` 里的真实乐器录音，渲染为游戏离线播放的 `assets/audio/pasture.wav`。要同时重建动作拟音，再使用 `python tools/generate_audio.py`。[配乐脚本](../tools/pastoral_score.py) · [拟音脚本](../tools/farm_foley.py)
+网页与桌面版共用全场景配乐 [《儿时的画》](../assets/audio/farm-music.mp3)。音轨加载或解码失败时，游戏使用备用田园曲 `assets/audio/pasture.wav`。要重新生成备用曲，在安装了 NumPy 的 Python 3 环境中从仓库根目录运行 `python tools/pastoral_score.py`。要同时重建动作拟音，再使用 `python tools/generate_audio.py`。[配乐脚本](../tools/pastoral_score.py) · [拟音脚本](../tools/farm_foley.py)
 
 ## 验证
 
