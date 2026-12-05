@@ -16,6 +16,12 @@ internal static class Launcher
     static int Main(string[] args)
     {
         bool verify = args.Length == 1 && args[0] == "--self-test";
+        string farmMusic = null, resumeFrom = null;
+        for (int i = 0; i + 1 < args.Length; i += 2)
+        {
+            if (args[i] == "--farm-music") farmMusic = args[i + 1];
+            if (args[i] == "--resume-from") resumeFrom = args[i + 1];
+        }
         try
         {
             string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "game");
@@ -35,13 +41,14 @@ internal static class Launcher
                     MessageBox.Show("游戏已经运行，可以从任务栏回到农场。", Title);
                     return 0;
                 }
-                using (LocalFiles server = new LocalFiles(folder, GamePort))
+                using (LocalFiles server = new LocalFiles(folder, GamePort, farmMusic, resumeFrom))
                 {
                     string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                                   "CanghaiFarmWeb", "Profile");
                     Directory.CreateDirectory(profile);
                     var start = new ProcessStartInfo(browser) {
-                        Arguments = "--user-data-dir=\"" + profile + "\" --no-first-run --disable-background-mode --app=" + server.StartUrl,
+                        Arguments = "--user-data-dir=\"" + profile + "\" --no-first-run --disable-background-mode " +
+                                    "--autoplay-policy=no-user-gesture-required --app=" + server.StartUrl,
                         WorkingDirectory = folder,
                         UseShellExecute = false
                     };

@@ -5,11 +5,11 @@ import { actionSounds } from '../.test-build/resources/assets.js';
 import { defaultSettings } from '../.test-build/model/types.js';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const clips = [...actionSounds, 'pasture', 'drone-flight'];
+const clips = [...actionSounds, 'pasture', 'drone-flight', 'farm-music'];
 
 // Trace scheduled Web Audio nodes and their actual bus connections without an audio device.
-function audioGraph() {
-  const sources = [], stalled = new Map();
+function audioGraph(t) {
+  const sources = [], decoding = [], stalled = new Map();
   const wire = () => ({
     connect(next) { this.next = next; },
     disconnect() { this.next = undefined; },
@@ -36,18 +36,13 @@ function audioGraph() {
     }
     async decodeAudioData(bytes) {
       const name = clips[new Uint8Array(bytes)[0]];
+      decoding.push(name);
       if (stalled.has(name)) await stalled.get(name);
       return {name, duration: 8};
     }
     async resume() { this.state = 'running'; }
     async suspend() { this.state = 'suspended'; }
   }
-  const assets = {audioBytes: async name => Uint8Array.of(clips.indexOf(name)).buffer};
-  return {Context, assets, stalled, sources, live: name => sources.filter(s => s.buffer.name === name && !s.stopped)};
-}
-
-test('配乐、单层飞行和动作服从独立通道和总音量；关闭、隐藏或切档会取消延迟声音', async t => {
-  const {Context, assets, stalled, sources, live} = audioGraph();
   const page = new EventTarget();
   for (const [name, value] of Object.entries({AudioContext: Context, document: page})) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -57,6 +52,12 @@ test('配乐、单层飞行和动作服从独立通道和总音量；关闭、�
       else delete globalThis[name];
     });
   }
+  const assets = {hasFarmMusic: false, audioBytes: async name => Uint8Array.of(clips.indexOf(name)).buffer};
+  return {assets, page, decoding, stalled, sources, live: name => sources.filter(s => s.buffer.name === name && !s.stopped)};
+}
+
+test('配乐、单层飞行和动作服从独立通道和总音量；关闭、隐藏或切档会取消延迟声音', async t => {
+  const {assets, page, stalled, sources, live} = audioGraph(t);
   let writes = 0;
   const mixer = new Mixer(assets, defaultSettings(), () => writes++);
   mixer.setFlight(true);
@@ -108,4 +109,82 @@ test('配乐、单层飞行和动作服从独立通道和总音量；关闭、�
   finish();
   await settle();
   assert.equal(live('unlock').length + live('drone-flight').length + live('pasture').length, 0);
+});
+
+test('现代农场循环播放本地配乐，离开后丢弃延迟的播放请求', async t => {
+  const {assets, decoding, stalled, sources, live} = audioGraph(t);
+  assets.hasFarmMusic = true;
+  const pending = Promise.withResolvers();
+  stalled.set('farm-music', pending.promise);
+  const mixer = new Mixer(assets, defaultSettings(), () => {});
+  mixer.unlock();
+  await settle();
+  assert.ok(decoding.includes('farm-music'));
+  mixer.setMusicScene('house');
+  await settle();
+  assert.equal(live('pasture').length, 1);
+  pending.resolve();
+  await settle();
+  assert.ok(!sources.some(s => s.buffer.name === 'farm-music'));
+
+  mixer.setMusicScene('harbor');
+  await settle();
+  assert.equal(live('pasture').length, 0);
+  assert.equal(live('farm-music').length, 1);
+  assert.ok(live('farm-music')[0].loop);
+  const harborVoice = live('farm-music')[0];
+  mixer.setMusicScene('farm');
+  mixer.setMusicScene('harbor');
+  await settle();
+  assert.deepEqual(live('farm-music'), [harborVoice]);
+  mixer.set('music', 60, false);
+  await settle();
+  assert.equal(live('farm-music').length, 0);
+  mixer.set('music', 60, true);
+  await settle();
+  assert.equal(live('farm-music').length, 1);
+  assert.equal(live('farm-music')[0].next.next.gain.value, .6);
+});
+
+test('本地农场配乐无法解码时播放原配乐', async t => {
+  const {assets, decoding, stalled, live} = audioGraph(t);
+  assets.hasFarmMusic = true;
+  const pending = Promise.withResolvers();
+  stalled.set('farm-music', pending.promise);
+  const mixer = new Mixer(assets, defaultSettings(), () => {});
+  mixer.unlock();
+  await settle();
+  assert.ok(decoding.includes('farm-music'));
+  pending.reject(new Error('invalid MP3'));
+  await settle();
+  assert.equal(live('farm-music').length, 0);
+  assert.equal(live('pasture').length, 1);
+  assert.ok(live('pasture')[0].loop);
+});
+
+test('桌面农场在首次显示时自动播放，并沿用存档音量', async t => {
+  const {assets, page, sources, live} = audioGraph(t);
+  assets.hasFarmMusic = true;
+  page.hidden = true;
+  const mixer = new Mixer(assets, {...defaultSettings(), music: 42}, () => {});
+  mixer.startOnEntry();
+  await settle();
+  assert.equal(sources.length, 0);
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  await settle();
+  assert.equal(live('farm-music').length, 1);
+  assert.equal(live('farm-music')[0].next.next.gain.value, .42);
+  mixer.unlock();
+  await settle();
+  assert.equal(live('farm-music').length, 1);
+});
+
+test('以音乐静音的存档进入桌面农场时不自动出声', async t => {
+  const {assets, sources} = audioGraph(t);
+  assets.hasFarmMusic = true;
+  const mixer = new Mixer(assets, {...defaultSettings(), musicOn: false}, () => {});
+  mixer.startOnEntry();
+  await settle();
+  assert.equal(sources.length, 0);
 });

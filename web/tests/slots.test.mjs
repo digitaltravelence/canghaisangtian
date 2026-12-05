@@ -5,6 +5,18 @@ import { decodeSave, encodeSave, SaveStore } from '../.test-build/storage/save.j
 
 const firstKey='canghai.farm.v1';
 const key=id=>id===1?firstKey:firstKey+'.slot'+id;
+test('桌面恢复保留其他农场并在重开时选择较新的同一农场',()=>{
+  const disk=memoryStorage(), store=new SaveStore(disk);
+  const other=newState();
+  store.save(other);
+  const backup={...newState(),beginning:other.beginning-5000,harvestCount:848};
+  store.resumeBackup(encodeSave(backup));
+  assert.equal(store.activeSlot,2);
+  assert.equal(JSON.parse(disk.getItem(key(1))).beginning,other.beginning);
+  store.save({...backup,harvestCount:852});
+  assert.equal(store.resumeBackup(encodeSave(backup)).harvestCount,852);
+  assert.equal(new SaveStore(disk).load().harvestCount,852);
+});
 function memoryStorage() {
   const entries=new Map();
   return {entries,failKey:null,getItem:k=>entries.get(k)??null,

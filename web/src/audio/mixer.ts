@@ -1,11 +1,12 @@
 import { actionSounds, type ActionSound, type Assets, type AudioClip } from '../resources/assets.js';
 import type { FarmSettings } from '../model/types.js';
+import type { Scene } from '../render/world.js';
 
 export type Sound = ActionSound;
 type Channel = 'music' | 'effects' | 'master';
 type Buses = Record<Channel, GainNode>;
 interface Loop {
-  clip: 'pasture' | 'drone-flight';
+  clip: 'pasture' | 'farm-music' | 'drone-flight';
   offset: number;
   pending?: symbol;
   playing?: { voice: AudioBufferSourceNode; envelope: GainNode; origin: number };
@@ -17,6 +18,9 @@ export class Mixer {
   private buses?: Buses;
   private waking?: Promise<void>;
   private readonly score: Loop = {clip: 'pasture', offset: 0};
+  private readonly farmScore: Loop = {clip: 'farm-music', offset: 0};
+  private farmMusicAvailable: boolean;
+  private useFarmTheme = true;
   private readonly flight: Loop = {clip: 'drone-flight', offset: 0};
   private flying = false;
   private generation = 0;
@@ -25,7 +29,8 @@ export class Mixer {
   private readonly lastStart = new Map<Sound, number>();
 
   constructor(private assets: Assets, public preferences: FarmSettings, private onChange: () => void) {
-    for (const name of ['pasture', 'drone-flight', ...actionSounds] as const) {
+    this.farmMusicAvailable = assets.hasFarmMusic;
+    for (const name of [this.farmMusicAvailable ? 'farm-music' : 'pasture', 'drone-flight', ...actionSounds] as const) {
       void assets.audioBytes(name).catch(() => {});
     }
     document.addEventListener('visibilitychange', () => {
@@ -44,8 +49,9 @@ export class Mixer {
   useSettings(settings: FarmSettings) {
     this.stopActions();
     this.stopLoop(this.score, true);
+    this.stopLoop(this.farmScore, true);
     this.stopLoop(this.flight, true);
-    this.score.offset = this.flight.offset = 0;
+    this.score.offset = this.farmScore.offset = this.flight.offset = 0;
     this.flying = false;
     this.preferences = settings;
     this.applyGains();
@@ -67,6 +73,14 @@ export class Mixer {
     const wake = this.engine!.resume().catch(() => {});
     this.waking = wake;
     void wake.then(() => { if (this.waking === wake) this.waking = undefined; });
+  }
+
+  startOnEntry() {
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', () => this.unlock(), {once: true});
+    } else {
+      this.unlock();
+    }
   }
 
   unlock() {
@@ -121,6 +135,13 @@ export class Mixer {
     }
   }
 
+  setMusicScene(scene: Scene) {
+    const useFarmTheme = scene === 'farm' || scene === 'harbor';
+    if (useFarmTheme === this.useFarmTheme) return;
+    this.useFarmTheme = useFarmTheme;
+    this.syncLoops();
+  }
+
   setFlight(active: boolean) {
     if (active === this.flying) return;
     this.flying = active;
@@ -129,7 +150,10 @@ export class Mixer {
 
   private syncLoops() {
     if (!this.buses || !this.engine) return;
-    this.syncLoop(this.score, this.buses.music, !document.hidden && this.audible('music'));
+    const music = !document.hidden && this.audible('music');
+    const farmMusic = this.useFarmTheme && this.farmMusicAvailable;
+    this.syncLoop(this.score, this.buses.music, music && !farmMusic);
+    this.syncLoop(this.farmScore, this.buses.music, music && farmMusic);
     this.syncLoop(this.flight, this.buses.effects, !document.hidden && this.flying && this.audible('effects'));
   }
 
@@ -162,7 +186,12 @@ export class Mixer {
       };
       voice.start(now, loop.offset);
       loop.playing = {voice, envelope, origin: now - loop.offset};
-    }).catch(() => {}).finally(() => {
+    }).catch(() => {
+      if (loop === this.farmScore && loop.pending === request) {
+        this.farmMusicAvailable = false;
+        this.syncLoops();
+      }
+    }).finally(() => {
       if (loop.pending === request) loop.pending = undefined;
     });
   }

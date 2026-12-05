@@ -13,11 +13,15 @@ internal sealed class LocalFiles : IDisposable
     readonly Dictionary<string, string> files = new Dictionary<string, string>(StringComparer.Ordinal);
     readonly TcpListener listener;
     readonly Thread worker;
+    readonly string gameUrl = "/?desktop=1";
+    const string FarmMusicUrl = "/assets/audio/farm-music.mp3";
     volatile bool disposed;
     public readonly string Origin;
     public readonly string StartUrl;
 
-    public LocalFiles(string directory, int port)
+    public LocalFiles(string directory, int port) : this(directory, port, null) {}
+
+    public LocalFiles(string directory, int port, string musicPath, string resumeFrom = null)
     {
         string root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
         foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
@@ -26,6 +30,24 @@ internal sealed class LocalFiles : IDisposable
             files.Add("/" + full.Substring(root.Length).Replace('\\','/'), full);
         }
         files.Add("/", files["/index.html"]);
+        if (musicPath != null && Path.IsPathRooted(musicPath) &&
+            String.Equals(Path.GetExtension(musicPath), ".mp3", StringComparison.OrdinalIgnoreCase) && File.Exists(musicPath))
+            files[FarmMusicUrl] = Path.GetFullPath(musicPath);
+        else if (!files.ContainsKey(FarmMusicUrl))
+        {
+            string userMusic = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                            "CanghaiFarmWeb", "farm-music.mp3");
+            if (File.Exists(userMusic)) files[FarmMusicUrl] = userMusic;
+        }
+        if (files.ContainsKey(FarmMusicUrl)) gameUrl += "&farm-music=1";
+        if (resumeFrom != null && Path.IsPathRooted(resumeFrom) &&
+            String.Equals(Path.GetExtension(resumeFrom), ".json", StringComparison.OrdinalIgnoreCase) && File.Exists(resumeFrom))
+        {
+            var backup = new FileInfo(resumeFrom);
+            if (backup.Length > 4 * 1024 * 1024) throw new IOException("农场备份超过 4 MiB。");
+            files["/desktop-farm-backup.json"] = backup.FullName;
+            gameUrl += "&resume=" + backup.LastWriteTimeUtc.Ticks + "-" + backup.Length;
+        }
         listener = new TcpListener(IPAddress.Loopback, port);
         listener.ExclusiveAddressUse = true;
         listener.Start(32);
@@ -110,7 +132,7 @@ internal sealed class LocalFiles : IDisposable
                     const old=(await caches.keys()).filter(k=>k.startsWith('canghai-farm:'+scope+':'));
                     await Promise.all(old.map(k=>caches.delete(k)));
                 }
-                location.replace('/?desktop=1');
+                location.replace('" + gameUrl + @"');
             })().catch(()=>{document.body.textContent='游戏更新未完成，请关闭这个窗口再打开。'})</script>");
             return;
         }
@@ -189,6 +211,7 @@ internal sealed class LocalFiles : IDisposable
             case ".svg": return "image/svg+xml";
             case ".webp": return "image/webp";
             case ".wav": return "audio/wav";
+            case ".mp3": return "audio/mpeg";
             default: return "application/octet-stream";
         }
     }

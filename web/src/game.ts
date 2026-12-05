@@ -28,7 +28,12 @@ export class Game {
   readonly sound: Mixer;
   readonly rod: Rod;
   readonly ui: Hud;
-  scene: Scene = 'farm';
+  private currentScene: Scene = 'farm';
+  get scene(): Scene { return this.currentScene; }
+  set scene(next: Scene) {
+    this.currentScene = next;
+    this.sound.setMusicScene(next);
+  }
   panel: Panel = '';
   tool: Tool = 'hand';
   seed = 0;

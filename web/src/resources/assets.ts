@@ -6,7 +6,7 @@ export const actionSounds = [
   'deposit', 'incubate', 'collect-seeds', 'sleep', 'cast', 'float-splash', 'bite', 'fish-catch',
 ] as const;
 export type ActionSound = typeof actionSounds[number];
-export type AudioClip = ActionSound | 'pasture' | 'drone-flight';
+export type AudioClip = ActionSound | 'pasture' | 'farm-music' | 'drone-flight';
 
 const artwork: Record<string, string[]> = {
   scenes: ['farm', 'house', 'port', 'coral-cottage', 'tech-workshop', 'harbor-salvager'],
@@ -98,9 +98,9 @@ export class Assets {
   private seeds: HTMLCanvasElement[][] = [];
   private tools: HTMLCanvasElement[] = [];
   private catches: HTMLCanvasElement[] = [];
-  constructor(private readonly base = './assets/') {}
+  constructor(private readonly base = './assets/', readonly hasFarmMusic = false) {}
   private path(file: string): string { return this.base.replace(/\/?$/, '/') + file; }
-  audioUrl(name: AudioClip): string { return this.path('audio/' + name + '.wav'); }
+  audioUrl(name: AudioClip): string { return this.path('audio/' + name + (name === 'farm-music' ? '.mp3' : '.wav')); }
   audioBytes(name: AudioClip): Promise<ArrayBuffer> {
     let entry = this.audioFiles.get(name);
     if (!entry) {

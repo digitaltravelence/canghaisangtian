@@ -5,3 +5,5 @@
 玩家解压后双击“沧海桑田.exe”。启动器使用 Windows 10/11 上的 .NET Framework 4.x 和已安装的 Microsoft Edge 打开独立应用窗口。包内的 `game` 目录包含完整网页与原始图片和音频，离线即可游玩。开发者测试启动器可运行 `沧海桑田.exe --self-test` 并检查退出码。
 
 桌面端只监听 `127.0.0.1:42739`，所有版本使用相同的来源地址与独立用户配置。更新游戏前先关闭应用，保留 `%LOCALAPPDATA%\CanghaiFarmWeb\Profile`。普通浏览器、其他设备或不同 Windows 用户之间通过游戏设置中的导入导出转移进度。
+
+要自定义农场和海上避难所的配乐，可将本机 MP3 放到 `%LOCALAPPDATA%\CanghaiFarmWeb\farm-music.mp3`，或在快捷方式的目标末尾追加 `--farm-music "D:\音乐\农场.mp3"`。进入农场时会按存档音量自动播放，穿越到码头时会接着播放。未配置时使用随游戏提供的配乐。

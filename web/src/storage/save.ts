@@ -149,6 +149,23 @@ export class SaveStore {
     this.write(this.selected,slot,valid,Date.now(),slot.order,true);
   }
 
+  resumeBackup(text:string):FarmState {
+    const backup=decodeSave(text);
+    const slots=SLOT_IDS.map(id=>({id,slot:this.snapshot(id)}));
+    const match=slots.filter(({slot})=>slot.state?.beginning===backup.beginning)
+      .sort((a,b)=>b.slot.state!.harvestCount-a.slot.state!.harvestCount ||
+        (b.slot.savedAt??0)-(a.slot.savedAt??0))[0];
+    const target=match??slots.find(({slot})=>slot.status==='empty');
+    if(!target)throw new Error('四个存档位都已占用，请在设置中选择要导入的存档位。');
+    const {id,slot}=target;
+    const current=slot.state;
+    const keep=current!==null && current.harvestCount>=backup.harvestCount;
+    const state=keep?current:backup;
+    const order=slots.reduce((max,s)=>s.slot.order>max?s.slot.order:max,0n)+1n;
+    this.write(id,slot,state,Date.now(),order,!keep);
+    return structuredClone(state);
+  }
+
   activate(id:number,mode:SlotMode,expected?:SlotSummary):FarmState {
     const slot=this.snapshot(id);
     if(!this.observed){
